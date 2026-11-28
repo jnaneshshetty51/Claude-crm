@@ -5,6 +5,7 @@ import { followUps } from "@/modules/sales/queries";
 import { PageHead } from "@/modules/sales/ui";
 import { TaskCheck } from "@/modules/sales/LeadPanels";
 import { dateTime } from "@/lib/format";
+import { addDays, startOfDay } from "@/lib/tz";
 import { Icon } from "@/components/Icon";
 
 export const metadata: Metadata = { title: "Follow-ups" };
@@ -15,9 +16,9 @@ type T = Awaited<ReturnType<typeof followUps>>["open"][number];
 export default async function FollowUpsPage() {
   const user = await requireUser();
   const { open, doneRecent } = await followUps(user);
-  const sod = new Date(); sod.setHours(0, 0, 0, 0);
-  const eod = new Date(sod.getTime() + 86_400_000);
-  const week = new Date(sod.getTime() + 8 * 86_400_000);
+  const sod = startOfDay();
+  const eod = addDays(sod, 1);
+  const week = addDays(sod, 8);
   const groups: { title: string; tone?: string; items: T[] }[] = [
     { title: "Overdue", tone: "overdue", items: open.filter((t) => t.dueAt < sod) },
     { title: "Today", items: open.filter((t) => t.dueAt >= sod && t.dueAt < eod) },

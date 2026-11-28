@@ -2,10 +2,12 @@
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { Icon } from "@/components/Icon";
-import { STAGES, SOURCES } from "./constants";
+import { STAGES } from "./constants";
+import { useOrg } from "@/components/OrgProvider";
 
 export function LeadFilters({ users, canFilterOwner }: { users: { id: string; name: string }[]; canFilterOwner: boolean }) {
   const router = useRouter();
+  const org = useOrg();
   const path = usePathname();
   const sp = useSearchParams();
   const [, start] = useTransition();
@@ -38,9 +40,9 @@ export function LeadFilters({ users, canFilterOwner }: { users: { id: string; na
       <label className="search"><Icon name="search" size={16} /><span className="sr-only">Search leads</span>
         <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, company, email, phone" /></label>
       {sel("stage", "All stages", [{ key: "OPEN", label: "Open leads" }, ...STAGES.map((s) => ({ key: s.key, label: s.label }))])}
-      {sel("source", "All sources", [...SOURCES])}
+      {sel("source", "All sources", org.sources.map((s) => ({ key: s, label: s })))}
       {canFilterOwner && sel("owner", "All owners", [{ key: "none", label: "Unassigned" }, ...users.map((u) => ({ key: u.id, label: u.name }))])}
-      {sp.get("view") === "overdue" && <button className="btn btn-sm" onClick={() => push({ view: "" })}>Overdue only ✕</button>}
+      
     </div>
   );
 }

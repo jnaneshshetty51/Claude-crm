@@ -2,51 +2,70 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// SQLite for local/dev. For production switch provider to "postgresql"
-// and point DATABASE_URL at your Postgres instance.
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 model User {
-  id           String     @id @default(cuid())
-  name         String
-  email        String     @unique
-  passwordHash String
-  role         String     @default("REP") // ADMIN | MANAGER | REP
-  active       Boolean    @default(true)
-  createdAt    DateTime   @default(now())
-  leads        Lead[]
-  activities   Activity[]
-  tasks        Task[]
+  id                 String         @id @default(cuid())
+  name               String
+  email              String         @unique
+  passwordHash       String
+  role               String         @default("REP") // ADMIN | MANAGER | REP
+  active             Boolean        @default(true)
+  mustChangePassword Boolean        @default(false)
+  tokenVersion       Int            @default(0) // bump to invalidate all sessions
+  phone              String? // the rep's own WhatsApp / calling number
+  lastLoginAt        DateTime?
+  createdAt          DateTime       @default(now())
+  leads              Lead[]
+  activities         Activity[]
+  tasks              Task[]
+  notifications      Notification[]
+  waSession          WaSession?
+  waOutbox           WaOutbox[]
+  batches            ImportBatch[]
 }
 
 model Lead {
-  id           String     @id @default(cuid())
-  name         String
-  company      String?
-  email        String?
-  phone        String?
-  source       String     @default("OTHER")
-  stage        String     @default("NEW")
-  value        Int        @default(0)
-  priority     String     @default("MEDIUM") // LOW | MEDIUM | HIGH
-  lostReason   String?
-  notes        String?
-  ownerId      String?
-  owner        User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
-  lastContactAt DateTime?
+  id             String       @id @default(cuid())
+  name           String
+  company        String?
+  email          String?
+  phone          String? // normalized, e.g. +919876543210
+  city           String?
+  source         String       @default("Other")
+  stage          String       @default("NEW")
+  value          Int          @default(0)
+  priority       String       @default("MEDIUM") // LOW | MEDIUM | HIGH
+  lostReason     String?
+  notes          String?
+  extra          Json? // unmapped columns from imports
+  ownerId        String?
+  owner          User?        @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  assignedAt     DateTime?
+  batchId        String?
+  batch          ImportBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  callAttempts   Int          @default(0)
+  lastContactAt  DateTime?
   nextFollowUpAt DateTime?
-  closedAt     DateTime?
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
-  activities   Activity[]
-  tasks        Task[]
+  closedAt       DateTime?
+  archivedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  activities     Activity[]
+  tasks          Task[]
+  waOutbox       WaOutbox[]
 
   @@index([stage])
-  @@index([ownerId])
+  @@index([ownerId, stage])
   @@index([nextFollowUpAt])
+  @@index([batchId])
+  @@index([archivedAt])
+  @@index([phone])
+  @@index([email])
+  @@index([createdAt])
 }
 
 model Activity {
@@ -55,13 +74,16 @@ model Activity {
   lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
   userId      String?
   user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-  type        String   // CALL | NOTE | EMAIL | MEETING | STAGE_CHANGE | CREATED
-  outcome     String?  // for calls
+  type        String // CALL | NOTE | EMAIL | WHATSAPP | MEETING | STAGE_CHANGE | ASSIGNED | CREATED
+  outcome     String? // calls: outcome key. email/whatsapp: OUT | IN
   durationMin Int?
   body        String?
+  meta        Json? // e.g. { subject, status, externalId }
   createdAt   DateTime @default(now())
 
   @@index([leadId, createdAt])
+  @@index([userId, type, createdAt])
+  @@index([type, createdAt])
 }
 
 model Task {
@@ -77,4 +99,101 @@ model Task {
 
   @@index([dueAt])
   @@index([assigneeId, doneAt])
+}
+
+model ImportBatch {
+  id           String    @id @default(cuid())
+  name         String
+  source       String
+  filename     String?
+  uploadedById String?
+  uploadedBy   User?     @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  totalRows    Int       @default(0)
+  created      Int       @default(0)
+  updated      Int       @default(0)
+  skipped      Int       @default(0)
+  failed       Int       @default(0)
+  strategy     String    @default("SINGLE") // SINGLE | ROUND_ROBIN | UNASSIGNED
+  errors       Json? // [{row, message}]
+  undoneAt     DateTime?
+  createdAt    DateTime  @default(now())
+  leads        Lead[]
+
+  @@index([createdAt])
+}
+
+model MessageTemplate {
+  id        String   @id @default(cuid())
+  channel   String // EMAIL | WHATSAPP
+  name      String
+  subject   String?
+  body      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([channel, active])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      String
+  title     String
+  body      String?
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, readAt, createdAt])
+}
+
+/// One linked WhatsApp Web session per rep. Written by the whatsapp worker, read by the app.
+model WaSession {
+  userId    String   @id
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status    String   @default("DISCONNECTED") // DISCONNECTED | PAIRING | CONNECTED | ERROR
+  qr        String? // latest QR payload while PAIRING
+  phone     String? // number the session is paired with
+  wantLink  Boolean  @default(false) // app sets true to request pairing
+  wantLogout Boolean @default(false)
+  error     String?
+  updatedAt DateTime @updatedAt
+}
+
+model WaOutbox {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  leadId    String
+  lead      Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  to        String
+  body      String
+  status    String    @default("PENDING") // PENDING | SENT | FAILED
+  error     String?
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+
+  @@index([status, createdAt])
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  userName  String?
+  action    String
+  entity    String?
+  entityId  String?
+  detail    Json?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entity, entityId])
 }

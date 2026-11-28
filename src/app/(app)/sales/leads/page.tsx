@@ -2,12 +2,11 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { requireUser, isManager } from "@/lib/auth";
-import { listLeads, listUsers, PAGE_SIZE } from "@/modules/sales/queries";
+import { listLeads, listUsers, PAGE_SIZE, VIEWS } from "@/modules/sales/queries";
 import { sourceLabel } from "@/modules/sales/constants";
 import { money, relTime, shortDate } from "@/lib/format";
 import { Avatar, PageHead, StageBadge } from "@/modules/sales/ui";
 import { NewLeadButton } from "@/modules/sales/NewLeadButton";
-import { ImportButton } from "@/modules/sales/ImportButton";
 import { LeadFilters } from "@/modules/sales/LeadFilters";
 import { Icon } from "@/components/Icon";
 
@@ -19,7 +18,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const page = Math.max(1, parseInt(sp.page ?? "1") || 1);
   const [{ items, total, pages }, users] = await Promise.all([
-    listLeads(user, { q: sp.q, stage: sp.stage, source: sp.source, owner: sp.owner, view: sp.view, page }),
+    listLeads(user, { q: sp.q, stage: sp.stage, source: sp.source, owner: sp.owner, view: sp.view, batch: sp.batch, page }),
     listUsers(),
   ]);
   const now = new Date();
@@ -28,15 +27,21 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     q.set("page", String(p));
     return `/sales/leads?${q}`;
   };
-  const filtered = !!(sp.q || sp.stage || sp.source || sp.owner || sp.view);
+  const filtered = !!(sp.q || sp.stage || sp.source || sp.owner || sp.view || sp.batch);
+  const viewHref = (v: string) => { const q = new URLSearchParams(Object.entries(sp).filter(([k, x]) => x && k !== "page" && k !== "view") as [string, string][]); if (v) q.set("view", v); return `/sales/leads?${q}`; };
 
   return (
     <div className="page">
       <PageHead title="Leads" sub={`${total.toLocaleString()} ${filtered ? "matching" : "total"}`}>
-        <ImportButton />
+        {isManager(user) && <Link className="btn" href="/sales/import"><Icon name="upload" size={15} /> Import</Link>}
         <NewLeadButton users={users} canAssign={isManager(user)} meId={user.id} />
       </PageHead>
       <div className="card" style={{ overflow: "hidden" }}>
+        <div className="toolbar" style={{ paddingBottom: 0, borderBottom: 0 }}>
+          <nav className="segmented" aria-label="Saved views" style={{ overflowX: "auto", maxWidth: "100%" }}>
+            {[...VIEWS, ...(isManager(user) ? [{ key: "archived", label: "Archived" }] : [])].map((v) => <Link key={v.key} href={viewHref(v.key)} aria-current={(sp.view ?? "") === v.key}>{v.label}</Link>)}
+          </nav>
+        </div>
         <Suspense><LeadFilters users={users} canFilterOwner={isManager(user)} /></Suspense>
         {items.length === 0 ? (
           <div className="empty">

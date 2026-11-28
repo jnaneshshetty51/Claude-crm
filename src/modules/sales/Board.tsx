@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { STAGES, LOST_REASONS } from "./constants";
+import { STAGES } from "./constants";
+import { useOrg } from "@/components/OrgProvider";
 import { changeStage } from "./actions";
 import { compactMoney, shortDate } from "@/lib/format";
 import { Modal } from "@/components/Modal";
@@ -15,6 +16,7 @@ export type BoardLead = {
 
 export function Board({ initial }: { initial: BoardLead[] }) {
   const router = useRouter();
+  const org = useOrg();
   const [leads, setLeads] = useState(initial);
   const [dragId, setDragId] = useState<string | null>(null);
   const dragRef = useRef<string | null>(null);
@@ -96,7 +98,7 @@ export function Board({ initial }: { initial: BoardLead[] }) {
           <label className="field"><span>Why was this lead lost?</span>
             <select className="select" name="reason" defaultValue="" required>
               <option value="" disabled>Choose a reason</option>
-              {LOST_REASONS.map((r) => <option key={r}>{r}</option>)}
+              {org.lostReasons.map((r) => <option key={r}>{r}</option>)}
             </select></label>
           <div className="modal-foot"><button type="button" className="btn" onClick={() => setLostFor(null)}>Cancel</button><button className="btn btn-primary">Mark lost</button></div>
         </form>

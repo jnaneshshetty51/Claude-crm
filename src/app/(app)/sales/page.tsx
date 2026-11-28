@@ -3,7 +3,8 @@ import type { Metadata } from "next";
 import { requireUser, isManager } from "@/lib/auth";
 import { dashboard } from "@/modules/sales/queries";
 import { sourceLabel } from "@/modules/sales/constants";
-import { compactMoney, money, relTime } from "@/lib/format";
+import { compactMoney, money, relTime, timeOnly } from "@/lib/format";
+import { hourInTz } from "@/lib/tz";
 import { Avatar, Delta, PageHead } from "@/modules/sales/ui";
 import { Icon } from "@/components/Icon";
 import { NewLeadButton } from "@/modules/sales/NewLeadButton";
@@ -17,7 +18,7 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const range = ([7, 30, 90].includes(Number(sp.range)) ? Number(sp.range) : 30) as 7 | 30 | 90;
   const [d, users] = await Promise.all([dashboard(user, range), listUsers()]);
-  const hour = new Date().getHours();
+  const hour = hourInTz();
   const greet = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
   const maxStage = Math.max(1, ...d.funnel.map((f) => f.count));
   const maxSrc = Math.max(1, ...d.bySource.map((s) => s.count));
@@ -66,7 +67,7 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
             <Link key={t.id} href={`/sales/leads/${t.lead.id}`} className="list-row">
               <span className="tl-icon call"><Icon name="clock" size={15} /></span>
               <span className="grow"><b className="ellip" style={{ display: "block", fontWeight: 500 }}>{t.lead.name}</b><span className="muted ellip" style={{ display: "block", fontSize: 12 }}>{t.title}</span></span>
-              <span className="muted num">{t.dueAt.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}</span>
+              <span className="muted num">{timeOnly(t.dueAt)}</span>
             </Link>
           ))}
         </section>
@@ -90,7 +91,7 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
             <Link key={a.id} href={`/sales/leads/${a.lead.id}`} className="list-row">
               <Avatar name={a.user?.name} />
               <span className="grow ellip"><b style={{ fontWeight: 500 }}>{a.lead.name}</b>{" "}
-                <span className="muted">{a.type === "CALL" ? "call logged" : a.type === "NOTE" ? "note added" : "stage updated"}</span></span>
+                <span className="muted">{{ CALL: "call logged", NOTE: "note added", EMAIL: "email sent", WHATSAPP: "WhatsApp" }[a.type] ?? "stage updated"}</span></span>
               <span className="faint" style={{ fontSize: 12 }}>{relTime(a.createdAt, d.now)}</span>
             </Link>
           ))}

@@ -3,7 +3,7 @@
  * To add a module: build it, add an entry here with status "live" and its nav items.
  * The shell (sidebar, auth, theming) picks it up automatically.
  */
-export type NavItem = { href: string; label: string; icon: string; managerOnly?: boolean };
+export type NavItem = { href: string; label: string; icon: string; managerOnly?: boolean; adminOnly?: boolean };
 export type CrmModule = {
   key: string;
   label: string;
@@ -26,6 +26,8 @@ export const MODULES: CrmModule[] = [
       { href: "/sales/pipeline", label: "Pipeline", icon: "columns" },
       { href: "/sales/follow-ups", label: "Follow-ups", icon: "bell" },
       { href: "/sales/team", label: "Team", icon: "shield", managerOnly: true },
+      { href: "/sales/settings", label: "Settings", icon: "cog", adminOnly: true },
+      { href: "/sales/audit", label: "Audit log", icon: "note", adminOnly: true },
     ],
   },
   { key: "marketing", label: "Marketing", icon: "megaphone", status: "soon", blurb: "Campaigns & attribution", nav: [] },

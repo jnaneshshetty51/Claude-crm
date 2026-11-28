@@ -1,47 +1,36 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { requireUser, isManager, type SessionUser } from "@/lib/auth";
-import { STAGE_KEYS, SOURCES, PRIORITIES, CALL_OUTCOMES } from "./constants";
-import { normalizePhone, parseCsv, rowsToLeads } from "./logic";
-
-export type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
-const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
+import { audit } from "@/lib/audit";
+import { notify } from "@/lib/notify";
+import { getSettings } from "@/lib/settings";
+import { normalizePhone } from "@/lib/phone";
+import { zonedToUtc } from "@/lib/tz";
+import { requireUser, isManager } from "@/lib/auth";
+import { STAGE_KEYS, PRIORITIES, CALL_OUTCOMES } from "./constants";
+import { fail, loadLead, refresh, syncNextFollowUp, type Result } from "./server";
 
 const str = (max: number) => z.string().trim().max(max);
 const optStr = (max: number) => str(max).optional().transform((v) => (v ? v : undefined));
-
-function refresh() {
-  revalidatePath("/sales", "layout");
-}
-
-/** Loads a lead the user is allowed to touch (reps: only their own). */
-async function loadLead(user: SessionUser, id: string) {
-  const lead = await db.lead.findUnique({ where: { id } });
-  if (!lead) return null;
-  if (!isManager(user) && lead.ownerId !== user.id) return null;
-  return lead;
-}
 
 const leadSchema = z.object({
   name: str(120).min(1, "Name is required"),
   company: optStr(120),
   email: optStr(160).refine((v) => !v || /^\S+@\S+\.\S+$/.test(v), "Enter a valid email"),
   phone: optStr(40),
-  source: z.enum(SOURCES.map((s) => s.key) as [string, ...string[]]).default("OTHER"),
+  city: optStr(80),
+  source: str(60).min(1).default("Other"),
   value: z.coerce.number().int().min(0).max(1_000_000_000).default(0),
   priority: z.enum(PRIORITIES.map((p) => p.key) as [string, ...string[]]).default("MEDIUM"),
   notes: optStr(2000),
   ownerId: optStr(40),
 });
 
-async function findDuplicate(email?: string, phone?: string, excludeId?: string) {
+async function findDuplicate(email?: string, phone?: string | null, excludeId?: string) {
   const or: object[] = [];
   if (email) or.push({ email: email.toLowerCase() });
-  const p = normalizePhone(phone);
-  if (p) or.push({ phone: p });
+  if (phone) or.push({ phone });
   if (!or.length) return null;
   return db.lead.findFirst({ where: { OR: or, ...(excludeId ? { id: { not: excludeId } } : {}) }, select: { id: true, name: true } });
 }
@@ -51,17 +40,21 @@ export async function createLead(_: unknown, fd: FormData): Promise<Result<{ id:
   const parsed = leadSchema.safeParse(Object.fromEntries(fd));
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const d = parsed.data;
+  const org = await getSettings();
+  const phone = d.phone ? normalizePhone(d.phone, org.defaultCountryCode) : null;
+  if (d.phone && !phone) return fail("That phone number doesn’t look right");
   if (fd.get("allowDuplicate") !== "1") {
-    const dup = await findDuplicate(d.email, d.phone);
+    const dup = await findDuplicate(d.email, phone);
     if (dup) return fail(`Looks like a duplicate of “${dup.name}”. Submit again to add it anyway.`);
   }
   const ownerId = isManager(user) ? d.ownerId || user.id : user.id;
   const lead = await db.lead.create({
     data: {
-      ...d, email: d.email?.toLowerCase(), phone: normalizePhone(d.phone) ?? d.phone, ownerId,
-      activities: { create: { type: "CREATED", userId: user.id, body: `Lead added from ${d.source.toLowerCase().replace(/_/g, " ")}` } },
+      ...d, email: d.email?.toLowerCase(), phone, ownerId, assignedAt: new Date(),
+      activities: { create: { type: "CREATED", userId: user.id, body: `Lead added · ${d.source}` } },
     },
   });
+  if (ownerId !== user.id) await notify(ownerId, { type: "ASSIGNED", title: "New lead assigned", body: lead.name, href: `/sales/leads/${lead.id}` });
   refresh();
   return { ok: true, id: lead.id };
 }
@@ -74,11 +67,21 @@ export async function updateLead(_: unknown, fd: FormData): Promise<Result> {
   const parsed = leadSchema.safeParse(Object.fromEntries(fd));
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const d = parsed.data;
+  const org = await getSettings();
+  const phone = d.phone ? normalizePhone(d.phone, org.defaultCountryCode) : null;
+  if (d.phone && !phone) return fail("That phone number doesn’t look right");
   const ownerId = isManager(user) ? d.ownerId ?? null : lead.ownerId;
   await db.lead.update({
     where: { id },
-    data: { ...d, email: d.email?.toLowerCase() ?? null, company: d.company ?? null, phone: d.phone ?? null, notes: d.notes ?? null, ownerId },
+    data: {
+      ...d, email: d.email?.toLowerCase() ?? null, company: d.company ?? null, phone, city: d.city ?? null, notes: d.notes ?? null, ownerId,
+      ...(ownerId !== lead.ownerId ? { assignedAt: new Date() } : {}),
+    },
   });
+  if (ownerId !== lead.ownerId) {
+    await audit(user, "lead.reassigned", "lead", id, { from: lead.ownerId, to: ownerId });
+    if (ownerId && ownerId !== user.id) await notify(ownerId, { type: "ASSIGNED", title: "Lead assigned to you", body: lead.name, href: `/sales/leads/${id}` });
+  }
   refresh();
   return { ok: true };
 }
@@ -96,7 +99,7 @@ export async function changeStage(id: string, stage: string, lostReason?: string
       where: { id },
       data: {
         stage, closedAt: closed ? new Date() : null,
-        lostReason: stage === "LOST" ? lostReason!.trim() : null,
+        lostReason: stage === "LOST" ? lostReason!.trim().slice(0, 120) : null,
         ...(closed ? { nextFollowUpAt: null } : {}),
       },
     }),
@@ -130,8 +133,8 @@ export async function logCall(_: unknown, fd: FormData): Promise<Result> {
 
   let followUp: Date | undefined;
   if (d.followUpAt) {
-    followUp = new Date(d.followUpAt);
-    if (isNaN(followUp.getTime())) return fail("Invalid follow-up date");
+    followUp = zonedToUtc(d.followUpAt) ?? undefined;
+    if (!followUp) return fail("Invalid follow-up date");
   }
   const newStage = d.stage && d.stage !== lead.stage ? d.stage : null;
   if (newStage === "LOST" && !d.lostReason) return fail("Choose a reason for losing this lead");
@@ -143,7 +146,7 @@ export async function logCall(_: unknown, fd: FormData): Promise<Result> {
     db.lead.update({
       where: { id: lead.id },
       data: {
-        lastContactAt: new Date(),
+        lastContactAt: new Date(), callAttempts: { increment: 1 },
         ...(newStage ? { stage: newStage, closedAt: closed ? new Date() : null, lostReason: newStage === "LOST" ? d.lostReason : null } : {}),
         ...(closed ? { nextFollowUpAt: null } : followUp ? { nextFollowUpAt: followUp } : {}),
       },
@@ -173,8 +176,8 @@ export async function createTask(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
   const leadId = String(fd.get("leadId") ?? "");
   const title = String(fd.get("title") ?? "").trim().slice(0, 160) || "Follow up";
-  const due = new Date(String(fd.get("dueAt") ?? ""));
-  if (isNaN(due.getTime())) return fail("Pick a date and time");
+  const due = zonedToUtc(String(fd.get("dueAt") ?? ""));
+  if (!due) return fail("Pick a date and time");
   const lead = await loadLead(user, leadId);
   if (!lead) return fail("Lead not found");
   if (lead.stage === "WON" || lead.stage === "LOST") return fail("This lead is closed");
@@ -182,11 +185,6 @@ export async function createTask(_: unknown, fd: FormData): Promise<Result> {
   await syncNextFollowUp(leadId);
   refresh();
   return { ok: true };
-}
-
-async function syncNextFollowUp(leadId: string) {
-  const next = await db.task.findFirst({ where: { leadId, doneAt: null }, orderBy: { dueAt: "asc" } });
-  await db.lead.update({ where: { id: leadId }, data: { nextFollowUpAt: next?.dueAt ?? null } });
 }
 
 export async function toggleTask(id: string, done: boolean): Promise<Result> {
@@ -200,51 +198,23 @@ export async function toggleTask(id: string, done: boolean): Promise<Result> {
   return { ok: true };
 }
 
-export async function deleteLead(id: string): Promise<Result> {
+/** Leads are never hard-deleted from the UI: archiving hides them everywhere and can be undone. */
+export async function archiveLead(id: string): Promise<Result> {
   const user = await requireUser();
-  if (!isManager(user)) return fail("Only managers can delete leads");
-  await db.lead.delete({ where: { id } }).catch(() => null);
+  if (!isManager(user)) return fail("Only managers can archive leads");
+  const lead = await loadLead(user, id);
+  if (!lead) return fail("Lead not found");
+  await db.lead.update({ where: { id }, data: { archivedAt: new Date() } });
+  await audit(user, "lead.archived", "lead", id, { name: lead.name });
   refresh();
   return { ok: true };
 }
 
-export async function assignLead(id: string, ownerId: string): Promise<Result> {
+export async function restoreLead(id: string): Promise<Result> {
   const user = await requireUser();
-  if (!isManager(user)) return fail("Only managers can reassign leads");
-  await db.lead.update({ where: { id }, data: { ownerId: ownerId || null } });
+  if (!isManager(user)) return fail("Only managers can restore leads");
+  await db.lead.update({ where: { id }, data: { archivedAt: null } });
+  await audit(user, "lead.restored", "lead", id);
   refresh();
   return { ok: true };
-}
-
-export async function importLeads(_: unknown, fd: FormData): Promise<Result<{ created: number; skipped: number; errors: string[] }>> {
-  const user = await requireUser();
-  const file = fd.get("file");
-  if (!(file instanceof File) || file.size === 0) return fail("Choose a CSV file");
-  if (file.size > 2_000_000) return fail("File is too large (2 MB max)");
-  const { leads, errors } = rowsToLeads(parseCsv(await file.text()));
-  if (!leads.length) return fail(errors[0] ?? "No valid rows found");
-  if (leads.length > 2000) return fail("Import up to 2,000 leads at a time");
-
-  const emails = leads.map((l) => l.email).filter(Boolean) as string[];
-  const phones = leads.map((l) => normalizePhone(l.phone)).filter(Boolean) as string[];
-  const existing = await db.lead.findMany({
-    where: { OR: [{ email: { in: emails } }, { phone: { in: phones } }] },
-    select: { email: true, phone: true },
-  });
-  const seenE = new Set(existing.map((e) => e.email).filter(Boolean));
-  const seenP = new Set(existing.map((e) => e.phone).filter(Boolean));
-  let skipped = 0, created = 0;
-  const ownerId = user.id;
-  for (const l of leads) {
-    const p = normalizePhone(l.phone);
-    if ((l.email && seenE.has(l.email)) || (p && seenP.has(p))) { skipped++; continue; }
-    if (l.email) seenE.add(l.email);
-    if (p) seenP.add(p);
-    await db.lead.create({
-      data: { ...l, phone: p ?? l.phone, ownerId, activities: { create: { type: "CREATED", userId: user.id, body: "Imported from CSV" } } },
-    });
-    created++;
-  }
-  refresh();
-  return { ok: true, created, skipped, errors };
 }

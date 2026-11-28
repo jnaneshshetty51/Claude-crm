@@ -12,7 +12,8 @@ const pick = <T,>(a: readonly T[]) => a[Math.floor(rnd() * a.length)];
 async function main() {
   if (process.env.NODE_ENV === "production") throw new Error("Refusing to seed demo data in production");
   const pw = await bcrypt.hash("password123", 10);
-  const mk = (name: string, email: string, role: string) => db.user.upsert({ where: { email }, update: {}, create: { name, email, role, passwordHash: pw } });
+  let n = 0;
+  const mk = (name: string, email: string, role: string) => db.user.upsert({ where: { email }, update: {}, create: { name, email, role, passwordHash: pw, phone: `+9199000000${String(++n).padStart(2, "0")}` } });
   const admin = await mk("Alex Morgan", "admin@crm.test", "ADMIN");
   const mgr = await mk("Priya Shah", "manager@crm.test", "MANAGER");
   const sam = await mk("Sam Rivera", "sam@crm.test", "REP");
@@ -23,7 +24,8 @@ async function main() {
 
   const people = ["Olivia Chen", "Liam Walker", "Emma Davis", "Noah Patel", "Ava Johnson", "Ethan Kim", "Sophia Martin", "Mason Brown", "Isabella Garcia", "Lucas Nguyen", "Mia Anderson", "Henry Wilson", "Amelia Clark", "Jack Thompson", "Harper Lewis", "Daniel Scott", "Ella Turner", "Owen Baker", "Grace Hill", "Leo Carter", "Chloe Adams", "Ryan Mitchell", "Zoe Perez", "Caleb Roberts", "Nora Collins", "Isaac Evans", "Layla Murphy", "Gabriel Cook"];
   const companies = ["Northwind", "Lumen Labs", "Acme Corp", "Brightside", "Kestrel", "Fathom", "Orbit Studio", "Helix Health", "Pinecone Foods", "Atlas Freight", "Juniper", "Meridian", "Tidewater", "Copperleaf", "Sable & Co"];
-  const sources = ["WEBSITE", "REFERRAL", "LINKEDIN", "ADS", "EVENT", "COLD_OUTREACH", "PARTNER"] as const;
+  const sources = ["Website", "Referral", "LinkedIn", "Paid ads", "Event", "Cold outreach", "Partner"] as const;
+  const cities = ["Mumbai", "Bengaluru", "Delhi", "Pune", "Chennai", "Hyderabad", "Kolkata"] as const;
   const stages = ["NEW", "NEW", "NEW", "CONTACTED", "CONTACTED", "QUALIFIED", "QUALIFIED", "PROPOSAL", "NEGOTIATION", "WON", "WON", "LOST"] as const;
   const lostWhy = ["Price", "Chose a competitor", "No budget", "No response"];
 
@@ -35,9 +37,9 @@ async function main() {
     const closed = stage === "WON" || stage === "LOST";
     const lead = await db.lead.create({
       data: {
-        name, company: pick(companies), source: pick(sources), stage,
+        name, company: pick(companies), city: pick(cities), source: pick(sources), stage, assignedAt: created, callAttempts: stage === "NEW" ? 0 : 2,
         email: `${name.toLowerCase().replace(/[^a-z]+/g, ".")}@example.com`,
-        phone: `555${String(1000000 + Math.floor(rnd() * 8999999))}`,
+        phone: `+9198${String(10000000 + Math.floor(rnd() * 89999999))}`,
         value: Math.round((2 + rnd() * 48) / 1) * 1000, priority: pick(["LOW", "MEDIUM", "MEDIUM", "HIGH"] as const),
         ownerId: owner.id, createdAt: created, closedAt: closed ? ago(Math.floor(rnd() * 20)) : null,
         lostReason: stage === "LOST" ? pick(lostWhy) : null,
@@ -46,7 +48,7 @@ async function main() {
       },
     });
     const acts: { type: string; outcome?: string; body?: string; createdAt: Date; durationMin?: number }[] = [
-      { type: "CREATED", body: `Lead added from ${lead.source.toLowerCase().replace(/_/g, " ")}`, createdAt: created },
+      { type: "CREATED", body: `Lead added · ${lead.source}`, createdAt: created },
     ];
     if (stage !== "NEW") {
       acts.push({ type: "CALL", outcome: "NO_ANSWER", body: "Tried the main line.", createdAt: new Date(created.getTime() + 2 * 3_600_000), durationMin: 0 });

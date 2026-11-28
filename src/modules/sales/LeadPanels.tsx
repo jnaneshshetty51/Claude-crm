@@ -3,15 +3,18 @@ import { useActionState, useEffect, useRef, useState, useTransition } from "reac
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/Modal";
 import { Icon } from "@/components/Icon";
-import { STAGES, CALL_OUTCOMES, LOST_REASONS, SOURCES, PRIORITIES } from "./constants";
+import { STAGES, CALL_OUTCOMES, PRIORITIES } from "./constants";
+import { useOrg } from "@/components/OrgProvider";
+import { currencySymbol } from "@/lib/format";
 import { suggestStage } from "./logic";
-import { addNote, changeStage, createTask, deleteLead, logCall, toggleTask, updateLead, assignLead } from "./actions";
-import { toLocalInput } from "@/lib/format";
+import { addNote, changeStage, createTask, archiveLead, restoreLead, logCall, toggleTask, updateLead } from "./actions";
+import { tomorrowAt } from "@/lib/tz";
 
-const tomorrow9 = () => { const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return toLocalInput(d); };
+const tomorrow9 = () => tomorrowAt(9);
 
 export function StageStepper({ id, stage }: { id: string; stage: string }) {
   const router = useRouter();
+  const org = useOrg();
   const [pending, start] = useTransition();
   const [lost, setLost] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -32,7 +35,7 @@ export function StageStepper({ id, stage }: { id: string; stage: string }) {
         <form action={(fd) => { setLost(false); go("LOST", String(fd.get("reason"))); }}>
           <label className="field"><span>Why was this lead lost?</span>
             <select className="select" name="reason" required defaultValue="">
-              <option value="" disabled>Choose a reason</option>{LOST_REASONS.map((r) => <option key={r}>{r}</option>)}</select></label>
+              <option value="" disabled>Choose a reason</option>{org.lostReasons.map((r) => <option key={r}>{r}</option>)}</select></label>
           <div className="modal-foot"><button type="button" className="btn" onClick={() => setLost(false)}>Cancel</button><button className="btn btn-primary">Mark lost</button></div>
         </form>
       </Modal>
@@ -65,6 +68,7 @@ function useResetOnOk<T extends { ok: boolean } | undefined>(state: T) {
 }
 
 function CallForm({ leadId, stage, closed }: { leadId: string; stage: string; closed: boolean }) {
+  const org = useOrg();
   const [state, action, pending] = useActionState(logCall, undefined);
   const ref = useResetOnOk(state);
   const [outcome, setOutcome] = useState("");
@@ -88,7 +92,7 @@ function CallForm({ leadId, stage, closed }: { leadId: string; stage: string; cl
             {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
         {target === "LOST" && stage !== "LOST" ? (
           <label className="field"><span>Lost reason *</span>
-            <select className="select" name="lostReason" required defaultValue=""><option value="" disabled>Choose…</option>{LOST_REASONS.map((r) => <option key={r}>{r}</option>)}</select></label>
+            <select className="select" name="lostReason" required defaultValue=""><option value="" disabled>Choose…</option>{org.lostReasons.map((r) => <option key={r}>{r}</option>)}</select></label>
         ) : <div />}
         {!closed && target !== "WON" && target !== "LOST" && (
           <div className="full">
@@ -152,9 +156,10 @@ export function TaskCheck({ id, done, label }: { id: string; done: boolean; labe
   );
 }
 
-type EditLead = { id: string; name: string; company: string | null; email: string | null; phone: string | null; source: string; value: number; priority: string; notes: string | null; ownerId: string | null };
+type EditLead = { id: string; name: string; company: string | null; email: string | null; phone: string | null; city: string | null; source: string; archivedAt?: Date | null; value: number; priority: string; notes: string | null; ownerId: string | null };
 export function LeadMenu({ lead, users, canManage }: { lead: EditLead; users: { id: string; name: string }[]; canManage: boolean }) {
   const router = useRouter();
+  const org = useOrg();
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(updateLead, undefined);
   const [, start] = useTransition();
@@ -162,22 +167,25 @@ export function LeadMenu({ lead, users, canManage }: { lead: EditLead; users: { 
   return (
     <>
       <button className="btn" onClick={() => setOpen(true)}>Edit</button>
-      {canManage && (
+      {canManage && (lead.archivedAt ? (
+        <button className="btn" onClick={() => start(async () => { await restoreLead(lead.id); router.refresh(); })}>Restore</button>
+      ) : (
         <button className="btn btn-danger" onClick={() => {
-          if (confirm(`Delete ${lead.name}? This removes the lead and its history permanently.`))
-            start(async () => { await deleteLead(lead.id); router.push("/sales/leads"); });
-        }} aria-label="Delete lead"><Icon name="trash" size={15} /></button>
-      )}
+          if (confirm(`Archive ${lead.name}? It disappears from lists and the pipeline, and a manager can restore it later.`))
+            start(async () => { await archiveLead(lead.id); router.push("/sales/leads"); });
+        }} aria-label="Archive lead" title="Archive lead"><Icon name="trash" size={15} /></button>
+      ))}
       <Modal open={open} onClose={() => setOpen(false)} title="Edit lead">
         <form action={action}>
           <input type="hidden" name="id" value={lead.id} />
           <div className="form-grid">
             <label className="field full"><span>Name *</span><input className="input" name="name" defaultValue={lead.name} required maxLength={120} /></label>
             <label className="field"><span>Company</span><input className="input" name="company" defaultValue={lead.company ?? ""} /></label>
-            <label className="field"><span>Deal value (USD)</span><input className="input" name="value" type="number" min={0} step={100} defaultValue={lead.value} /></label>
+            <label className="field"><span>Deal value ({currencySymbol})</span><input className="input" name="value" type="number" min={0} step={100} defaultValue={lead.value} /></label>
             <label className="field"><span>Email</span><input className="input" name="email" type="email" defaultValue={lead.email ?? ""} /></label>
             <label className="field"><span>Phone</span><input className="input" name="phone" type="tel" defaultValue={lead.phone ?? ""} /></label>
-            <label className="field"><span>Source</span><select className="select" name="source" defaultValue={lead.source}>{SOURCES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+            <label className="field"><span>City</span><input className="input" name="city" defaultValue={lead.city ?? ""} /></label>
+            <label className="field"><span>Source</span><select className="select" name="source" defaultValue={lead.source}>{[...new Set([lead.source, ...org.sources])].map((s) => <option key={s}>{s}</option>)}</select></label>
             <label className="field"><span>Priority</span><select className="select" name="priority" defaultValue={lead.priority}>{PRIORITIES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
             {canManage && (
               <label className="field full"><span>Owner</span>

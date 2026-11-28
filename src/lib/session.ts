@@ -9,19 +9,20 @@ function key() {
   return new TextEncoder().encode(s);
 }
 
-export async function signSession(userId: string) {
-  return new SignJWT({ uid: userId })
+/** `tv` is the user's tokenVersion; bumping it in the DB invalidates every outstanding session. */
+export async function signSession(userId: string, tv = 0) {
+  return new SignJWT({ uid: userId, tv })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${MAX_AGE}s`)
     .sign(key());
 }
 
-export async function verifySession(token?: string | null): Promise<string | null> {
+export async function verifySession(token?: string | null): Promise<{ uid: string; tv: number } | null> {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, key());
-    return typeof payload.uid === "string" ? payload.uid : null;
+    return typeof payload.uid === "string" ? { uid: payload.uid, tv: typeof payload.tv === "number" ? payload.tv : 0 } : null;
   } catch {
     return null;
   }
@@ -30,7 +31,7 @@ export async function verifySession(token?: string | null): Promise<string | nul
 export const sessionCookieOptions = {
   httpOnly: true,
   sameSite: "lax" as const,
-  secure: process.env.NODE_ENV === "production",
+  secure: process.env.NODE_ENV === "production" && process.env.INSECURE_COOKIES !== "1",
   path: "/",
   maxAge: MAX_AGE,
 };

@@ -7,7 +7,7 @@ import { MODULES } from "@/modules/registry";
 import { logout } from "@/lib/auth-actions";
 import { initials } from "@/lib/format";
 
-export function Shell({ user, children }: { user: { name: string; role: string }; children: React.ReactNode }) {
+export function Shell({ user, orgName, unread, children }: { user: { name: string; role: string }; orgName: string; unread: number; children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
@@ -28,11 +28,11 @@ export function Shell({ user, children }: { user: { name: string; role: string }
       {open && <div className="scrim" onClick={() => setOpen(false)} />}
       <aside className={`sidebar${open ? " open" : ""}`} aria-label="Primary">
         <div className="brand">
-          <span className="brand-mark"><Icon name="spark" size={15} /></span> Atlas CRM
+          <span className="brand-mark"><Icon name="spark" size={15} /></span> {orgName}
         </div>
         <nav aria-label={`${active.label} navigation`}>
           {active.nav
-            .filter((n) => !n.managerOnly || user.role !== "REP")
+            .filter((n) => (!n.managerOnly || user.role !== "REP") && (!n.adminOnly || user.role === "ADMIN"))
             .map((n) => (
               <Link key={n.href} href={n.href} className="nav-item" aria-current={isActive(n.href) ? "page" : undefined}>
                 <Icon name={n.icon} /> {n.label}
@@ -53,7 +53,7 @@ export function Shell({ user, children }: { user: { name: string; role: string }
         )}
         <div className="side-foot">
           <span className="avatar">{initials(user.name)}</span>
-          <div className="who ellip"><b>{user.name}</b><span className="muted" style={{ fontSize: 12 }}>{user.role[0] + user.role.slice(1).toLowerCase()}</span></div>
+          <div className="who ellip"><Link href="/account" style={{ display: "block" }}><b>{user.name}</b></Link><span className="muted" style={{ fontSize: 12 }}>{user.role[0] + user.role.slice(1).toLowerCase()}</span></div>
           <form action={logout}>
             <button className="btn btn-icon btn-sm" aria-label="Sign out" title="Sign out"><Icon name="logout" size={15} /></button>
           </form>

@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: l?.name ?? "Lead" };
 }
 
-function describe(a: { type: string; outcome: string | null; body: string | null; durationMin: number | null }) {
+function describe(a: { type: string; outcome: string | null; body: string | null; durationMin: number | null; meta: unknown }) {
   if (a.type === "CALL") {
     const o = outcomeMeta(a.outcome);
     return { icon: "phone", cls: "call", title: `Call · ${o?.label ?? "Logged"}`, sub: a.durationMin ? `${a.durationMin} min` : "", body: a.body };
@@ -28,6 +28,8 @@ function describe(a: { type: string; outcome: string | null; body: string | null
     return { icon: "swap", cls: "", title: `Moved ${stageMeta(from).label} → ${stageMeta(to).label}`, sub: "", body: reason ? `Reason: ${reason}` : null };
   }
   if (a.type === "NOTE") return { icon: "note", cls: "", title: "Note", sub: "", body: a.body };
+  if (a.type === "EMAIL") return { icon: "mail", cls: "call", title: a.outcome === "IN" ? "Email received" : "Email sent", sub: (a.meta as { subject?: string } | null)?.subject ?? "", body: a.body };
+  if (a.type === "WHATSAPP") return { icon: "chat", cls: "call", title: a.outcome === "IN" ? "WhatsApp received" : "WhatsApp sent", sub: (a.meta as { via?: string } | null)?.via === "click" ? "opened in WhatsApp Web" : "", body: a.body };
   return { icon: "spark", cls: "", title: a.body ?? "Lead created", sub: "", body: null };
 }
 
@@ -44,12 +46,13 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   return (
     <div className="page">
       <Link href="/sales/leads" className="link" style={{ display: "inline-flex", alignItems: "center", gap: 2, marginBottom: 14 }}><Icon name="chevL" size={15} /> Leads</Link>
+      {lead.archivedAt && <div className="form-error" style={{ marginBottom: 14 }}>This lead is archived and hidden from lists. Restore it to work on it again.</div>}
       <header className="page-head" style={{ marginBottom: 20 }}>
         <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
           <Avatar name={lead.name} large />
           <div>
             <h1>{lead.name}</h1>
-            <p>{[lead.company, sourceLabel(lead.source)].filter(Boolean).join(" · ")}</p>
+            <p>{[lead.company, lead.city, sourceLabel(lead.source)].filter(Boolean).join(" · ")}</p>
           </div>
         </div>
         <div className="head-actions">
@@ -76,6 +79,8 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               <div><span>Owner</span><span style={{ display: "inline-flex", gap: 8, alignItems: "center", color: "var(--text)", fontSize: 14 }}><Avatar name={lead.owner?.name} />{lead.owner?.name ?? "Unassigned"}</span></div>
               <div><span>Priority</span>{lead.priority[0] + lead.priority.slice(1).toLowerCase()}</div>
               <div><span>Last contact</span>{lead.lastContactAt ? relTime(lead.lastContactAt, now) : "Never"}</div>
+              <div><span>Call attempts</span>{lead.callAttempts}</div>
+              {lead.batch && <div><span>Import batch</span><Link className="link" href={`/sales/leads?batch=${lead.batch.id}`}>{lead.batch.name}</Link></div>}
               <div><span>Added</span>{dateTime(lead.createdAt)}</div>
               {lead.notes && <div><span>Notes</span><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{lead.notes}</p></div>}
             </div>
@@ -97,7 +102,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
         </aside>
 
         <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
-          <ActionPanel leadId={lead.id} stage={lead.stage} closed={closed} />
+          {!lead.archivedAt && <ActionPanel leadId={lead.id} stage={lead.stage} closed={closed} />}
           <section className="card card-pad" aria-label="Activity">
             <div className="card-title">Activity</div>
             <div className="timeline">

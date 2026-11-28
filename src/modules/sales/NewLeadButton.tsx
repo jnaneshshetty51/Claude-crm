@@ -4,7 +4,9 @@ import { useRouter } from "next/navigation";
 import { Modal } from "@/components/Modal";
 import { Icon } from "@/components/Icon";
 import { createLead } from "./actions";
-import { SOURCES, PRIORITIES } from "./constants";
+import { PRIORITIES } from "./constants";
+import { useOrg } from "@/components/OrgProvider";
+import { currencySymbol } from "@/lib/format";
 
 export function NewLeadButton({ users, canAssign, meId }: { users: { id: string; name: string }[]; canAssign: boolean; meId: string }) {
   const [open, setOpen] = useState(false);
@@ -20,6 +22,7 @@ export function NewLeadButton({ users, canAssign, meId }: { users: { id: string;
 
 function LeadForm({ users, canAssign, meId, onDone }: { users: { id: string; name: string }[]; canAssign: boolean; meId: string; onDone: () => void }) {
   const router = useRouter();
+  const org = useOrg();
   const [state, action, pending] = useActionState(createLead, undefined);
   const dup = state && !state.ok && state.error.includes("duplicate");
   useEffect(() => {
@@ -30,11 +33,12 @@ function LeadForm({ users, canAssign, meId, onDone }: { users: { id: string; nam
       <div className="form-grid">
         <label className="field full"><span>Name *</span><input className="input" name="name" required autoFocus maxLength={120} autoComplete="off" /></label>
         <label className="field"><span>Company</span><input className="input" name="company" maxLength={120} autoComplete="off" /></label>
-        <label className="field"><span>Deal value (USD)</span><input className="input" name="value" type="number" min={0} step={100} inputMode="numeric" defaultValue={0} /></label>
+        <label className="field"><span>Deal value ({currencySymbol})</span><input className="input" name="value" type="number" min={0} step={100} inputMode="numeric" defaultValue={0} /></label>
+        <label className="field"><span>City</span><input className="input" name="city" maxLength={80} autoComplete="off" /></label>
         <label className="field"><span>Email</span><input className="input" name="email" type="email" autoComplete="off" /></label>
         <label className="field"><span>Phone</span><input className="input" name="phone" type="tel" autoComplete="off" /></label>
         <label className="field"><span>Source</span>
-          <select className="select" name="source" defaultValue="WEBSITE">{SOURCES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+          <select className="select" name="source" defaultValue={org.sources[0]}>{org.sources.map((s) => <option key={s}>{s}</option>)}</select></label>
         <label className="field"><span>Priority</span>
           <select className="select" name="priority" defaultValue="MEDIUM">{PRIORITIES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
         {canAssign && (

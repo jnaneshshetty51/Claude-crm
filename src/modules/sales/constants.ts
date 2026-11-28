@@ -12,17 +12,6 @@ export const STAGE_KEYS = STAGES.map((s) => s.key) as StageKey[];
 export const stageMeta = (k: string) => STAGES.find((s) => s.key === k) ?? STAGES[0];
 export const OPEN_STAGES = STAGES.filter((s) => s.open).map((s) => s.key);
 
-export const SOURCES = [
-  { key: "WEBSITE", label: "Website" },
-  { key: "REFERRAL", label: "Referral" },
-  { key: "LINKEDIN", label: "LinkedIn" },
-  { key: "ADS", label: "Paid ads" },
-  { key: "EVENT", label: "Event" },
-  { key: "COLD_OUTREACH", label: "Cold outreach" },
-  { key: "PARTNER", label: "Partner" },
-  { key: "OTHER", label: "Other" },
-] as const;
-export const sourceLabel = (k: string) => SOURCES.find((s) => s.key === k)?.label ?? k;
 
 export const PRIORITIES = [
   { key: "LOW", label: "Low" },
@@ -42,4 +31,10 @@ export const CALL_OUTCOMES = [
 ] as const;
 export const outcomeMeta = (k?: string | null) => CALL_OUTCOMES.find((o) => o.key === k);
 
-export const LOST_REASONS = ["Price", "Chose a competitor", "No budget", "No response", "Bad timing", "Not a fit", "Wrong contact", "Other"] as const;
+
+/** Legacy enum-style source keys (from the first release) → readable labels. New sources are stored as their label. */
+const LEGACY_SOURCES: Record<string, string> = {
+  WEBSITE: "Website", REFERRAL: "Referral", LINKEDIN: "LinkedIn", ADS: "Paid ads", EVENT: "Event",
+  COLD_OUTREACH: "Cold outreach", PARTNER: "Partner", OTHER: "Other",
+};
+export const sourceLabel = (k: string) => LEGACY_SOURCES[k] ?? k;
