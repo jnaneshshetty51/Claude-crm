@@ -14,7 +14,7 @@ export default async function TeamPage() {
   const [users, open, won] = await Promise.all([
     db.user.findMany({ orderBy: [{ active: "desc" }, { name: "asc" }] }),
     db.lead.groupBy({ by: ["ownerId"], where: { archivedAt: null, stage: { in: OPEN_STAGES } }, _count: true, _sum: { value: true } }),
-    db.lead.groupBy({ by: ["ownerId"], where: { archivedAt: null, stage: "WON" }, _count: true, _sum: { value: true } }),
+    db.$queryRaw<{ ownerId: string; n: bigint; s: bigint }[]>`SELECT l."ownerId", COUNT(DISTINCT p."leadId") AS n, SUM(p.amount) AS s FROM "Payment" p JOIN "Lead" l ON l.id = p."leadId" WHERE p."voidedAt" IS NULL AND l."archivedAt" IS NULL GROUP BY l."ownerId"`,
   ]);
   const isAdmin = me.role === "ADMIN";
   return (
@@ -22,7 +22,7 @@ export default async function TeamPage() {
       <PageHead title="Team" sub="People with access to the Sales module">{isAdmin && <AddPerson />}</PageHead>
       <div className="card table-wrap">
         <table>
-          <thead><tr><th>Person</th><th>Role</th><th>Number</th><th>Open leads</th><th>Pipeline</th><th>Won</th>{isAdmin && <th aria-label="Manage" />}</tr></thead>
+          <thead><tr><th>Person</th><th>Role</th><th>Number</th><th>Open leads</th><th>Pipeline</th><th>Paid (all time)</th>{isAdmin && <th aria-label="Manage" />}</tr></thead>
           <tbody>
             {users.map((u) => {
               const o = open.find((x) => x.ownerId === u.id), w = won.find((x) => x.ownerId === u.id);
@@ -33,7 +33,7 @@ export default async function TeamPage() {
                   <td className="muted num">{u.phone ?? "—"}</td>
                   <td className="num">{o?._count ?? 0}</td>
                   <td className="num">{money(o?._sum.value ?? 0)}</td>
-                  <td className="num">{w?._count ?? 0} · {money(w?._sum.value ?? 0)}</td>
+                  <td className="num">{Number(w?.n ?? 0)} · {money(Number(w?.s ?? 0))}</td>
                   {isAdmin && <td style={{ textAlign: "right" }}><RoleControls id={u.id} name={u.name} role={u.role} active={u.active} phone={u.phone} isMe={u.id === me.id} /></td>}
                 </tr>
               );

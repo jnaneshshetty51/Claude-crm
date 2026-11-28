@@ -7,8 +7,8 @@ COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
 # NEXT_PUBLIC_* values are baked in at build time
-ARG NEXT_PUBLIC_ORG_TIMEZONE=UTC
-ARG NEXT_PUBLIC_CURRENCY=USD
+ARG NEXT_PUBLIC_ORG_TIMEZONE=Asia/Kolkata
+ARG NEXT_PUBLIC_CURRENCY=INR
 ENV NEXT_PUBLIC_ORG_TIMEZONE=$NEXT_PUBLIC_ORG_TIMEZONE NEXT_PUBLIC_CURRENCY=$NEXT_PUBLIC_CURRENCY
 # build needs a syntactically valid URL but never connects
 ENV DATABASE_URL="postgresql://build:build@localhost:5432/build" SESSION_SECRET="build-time-placeholder-secret"

@@ -54,6 +54,31 @@ try {
   await mgr.goto(B + `/sales/leads?q=E2E One ${tag}`);
   ok((await mgr.locator("tbody tr").count()) === 1, "imported lead is searchable");
 
+  console.log("Sales process (qualified → meeting → onboarding → paid)");
+  await mgr.goto(B + `/sales/leads?q=E2E One ${tag}`); await mgr.click("tbody tr a.row-link"); await mgr.waitForSelector(".next-step");
+  const leadUrl = mgr.url();
+  const stageNow = async () => (await mgr.locator(".kv .badge").first().innerText()).trim();
+  await mgr.click(".step:has-text('Qualified')"); await mgr.waitForTimeout(1200); await mgr.reload();
+  ok((await stageNow()) === "Qualified", "lead can be moved to Qualified");
+  await mgr.click("role=tab[name='Meeting / onboarding']");
+  await mgr.locator("form button.btn-primary").filter({ hasText: "Schedule" }).click(); await mgr.waitForTimeout(1500); await mgr.reload();
+  ok((await stageNow()) === "Meeting", "booking a meeting moves the lead to Meeting");
+  await mgr.goto(B + "/sales/meetings"); ok((await mgr.locator(`text=E2E One ${tag}`).count()) > 0, "the meeting shows on the Meetings agenda");
+  await mgr.goto(leadUrl); await mgr.click("role=tab[name='Meeting / onboarding']"); await mgr.click("button:has-text('Log how it went')");
+  await mgr.selectOption("select[name=outcome]", "HELD_PROCEED"); await mgr.waitForSelector("input[name=nextAt]");
+  await mgr.locator("form button.btn-primary").filter({ hasText: "Save" }).click(); await mgr.waitForTimeout(1500); await mgr.reload();
+  ok((await stageNow()) === "Onboarding", "a meeting that goes well moves the lead to Onboarding");
+  await mgr.click("role=tab[name='Meeting / onboarding']"); await mgr.click("button:has-text('Log how it went')");
+  await mgr.selectOption("select[name=outcome]", "DONE"); await mgr.locator("form button.btn-primary").filter({ hasText: "Save" }).click(); await mgr.waitForTimeout(1500); await mgr.reload();
+  ok((await stageNow()) === "Payment", "finishing onboarding moves the lead to Payment");
+  await mgr.click(".step:has-text('Paid')"); await mgr.waitForSelector("dialog[open] input[name=pay_amount]");
+  await mgr.fill("dialog input[name=pay_amount]", "0"); await mgr.click("dialog button.btn-primary"); await mgr.waitForTimeout(500);
+  ok((await mgr.locator("dialog[open]").count()) === 1, "Paid can't be set without a real payment amount");
+  await mgr.fill("dialog input[name=pay_amount]", "50000"); await mgr.fill("dialog input[name=pay_reference]", `UTR${tag}`); await mgr.click("dialog button.btn-primary"); await mgr.waitForTimeout(1800); await mgr.reload();
+  ok((await stageNow()) === "Paid", "recording a payment marks the lead Paid");
+  await mgr.goto(B + "/sales/payments"); ok((await mgr.locator(`text=E2E One ${tag}`).count()) > 0, "the payment appears on the Payments page");
+  await mgr.goto(B + "/sales/reports"); await mgr.waitForSelector("text=Conversion funnel"); ok((await mgr.locator(".funnel-row").count()) === 7, "the conversion funnel shows all seven steps");
+
   console.log("Calling (rep)");
   const rep = await page(); await login(rep, "sam@crm.test");
   await rep.goto(B + "/sales/call"); await rep.waitForSelector(".desk, .empty");

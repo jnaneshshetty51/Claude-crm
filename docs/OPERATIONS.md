@@ -45,7 +45,7 @@ Things to know:
   feature. For cold outreach at scale, move to the official WhatsApp Business Cloud API (the app talks to the worker only
   through the `WaSession`/`WaOutbox` tables, so the worker can be swapped without touching the UI).
 - Run **exactly one** worker. If it's down, the WhatsApp page says so and reps fall back to option 1.
-- A lead who replies `STOP` is marked do-not-contact; calls, WhatsApp and email from the CRM are then blocked for that lead.
+- A lead who replies `STOP` is marked do-not-contact and the CRM then blocks calls, WhatsApp and email to them. It can be switched off per lead from the lead page.
 
 ## Security notes
 - Passwords: bcrypt, 10+ chars with letters and digits. Admin resets set a temporary password and sign the person out everywhere.
@@ -56,8 +56,7 @@ Things to know:
   reassignments, bulk actions, exports, archives, settings, templates, user changes.
 - Login throttling is in-memory (one app instance). Use a shared store if you ever run several.
 - Leads are archived, never hard-deleted from the UI; an import can be undone.
-- Phone numbers and lead data are personal data. Decide your retention policy and whether you need consent / do-not-call
-  checks for your region (e.g. DPDP Act in India, GDPR in the EU) before bulk outreach.
+- Lead data includes phone numbers: access is limited by role, exports are audited, and backups should be stored securely.
 
 ## Monitoring
 `GET /api/health` returns 200 when the app can reach the database — point your uptime monitor at it. Server errors are

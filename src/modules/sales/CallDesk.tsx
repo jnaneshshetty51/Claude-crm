@@ -10,6 +10,8 @@ import { logCall } from "./actions";
 import { addDays, toInputValue } from "@/lib/tz";
 import { compactMoney, relTime, shortDate } from "@/lib/format";
 import { ContactActions } from "./ContactActions";
+import { StageFields } from "./StageFields";
+import { stageNeedsDialog } from "./StageDialog";
 
 export type QueueItem = {
   reason: "DUE" | "NEW" | "RETRY";
@@ -33,7 +35,6 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
   const [outcome, setOutcome] = useState("");
   const [notes, setNotes] = useState("");
   const [stage, setStage] = useState("");
-  const [lostReason, setLostReason] = useState("");
   const [follow, setFollow] = useState<string>(""); // datetime-local value, "" = none
   const [mins, setMins] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +42,7 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
   const [pending, start] = useTransition();
   const callStart = useRef<number | null>(null);
   const notesRef = useRef<HTMLTextAreaElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const queue = useMemo(() => {
     const live = items.filter((i) => !done.has(i.lead.id));
@@ -50,7 +52,7 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
   const current = queue.find((i) => i.lead.id === activeId) ?? queue[0];
   const lead = current?.lead;
 
-  const resetForm = useCallback(() => { setOutcome(""); setNotes(""); setStage(""); setLostReason(""); setFollow(""); setMins(""); setError(null); callStart.current = null; }, []);
+  const resetForm = useCallback(() => { setOutcome(""); setNotes(""); setStage(""); setFollow(""); setMins(""); setError(null); callStart.current = null; }, []);
   useEffect(() => { resetForm(); }, [lead?.id, resetForm]);
 
   function chooseOutcome(key: string) {
@@ -64,11 +66,9 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
 
   function save() {
     if (!lead || !outcome || pending) return;
-    if (stage === "LOST" && !lostReason) { setError("Choose a reason for losing this lead."); return; }
-    const fd = new FormData();
+    const fd = formRef.current ? new FormData(formRef.current) : new FormData(); // includes the stage-specific inputs (meeting time, payment, lost reason)
     fd.set("leadId", lead.id); fd.set("outcome", outcome); fd.set("notes", notes); fd.set("stage", stage || lead.stage);
     if (mins) fd.set("durationMin", mins);
-    if (stage === "LOST") fd.set("lostReason", lostReason);
     if (follow && stage !== "WON" && stage !== "LOST") { fd.set("followUpAt", follow); fd.set("followUpTitle", outcome === "CALLBACK" ? "Call back" : "Follow up"); }
     start(async () => {
       const r = await logCall(null, fd);
@@ -86,7 +86,7 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
       const typing = el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT";
-      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); save(); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); if (formRef.current) formRef.current.requestSubmit(); return; }
       if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
       const n = Number(e.key);
       if (n >= 1 && n <= CALL_OUTCOMES.length) { e.preventDefault(); chooseOutcome(CALL_OUTCOMES[n - 1].key); }
@@ -172,18 +172,14 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
             </div>
 
             {outcome && (
-              <div className="desk-form">
+              <form className="desk-form" ref={formRef} onSubmit={(e) => { e.preventDefault(); save(); }}>
                 <label className="field"><span>Notes</span><textarea ref={notesRef} className="textarea" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="What was discussed? Objections, requirements, next steps…" maxLength={2000} /></label>
                 <div className="form-grid">
                   <label className="field"><span>Move to stage</span>
                     <select className="select" value={stage} onChange={(e) => setStage(e.target.value)}>{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
-                  {stage === "LOST" && lead.stage !== "LOST" ? (
-                    <label className="field"><span>Lost reason *</span>
-                      <select className="select" value={lostReason} onChange={(e) => setLostReason(e.target.value)}><option value="">Choose…</option>{org.lostReasons.map((r) => <option key={r}>{r}</option>)}</select></label>
-                  ) : (
-                    <label className="field"><span>Call length (min)</span><input className="input" type="number" min={0} max={600} value={mins} onChange={(e) => setMins(e.target.value)} placeholder="0" /></label>
-                  )}
+                  <label className="field"><span>Call length (min)</span><input className="input" type="number" min={0} max={600} value={mins} onChange={(e) => setMins(e.target.value)} placeholder="0" /></label>
                 </div>
+                {stage !== lead.stage && stageNeedsDialog(stage) && <StageFields key={stage} stage={stage} expectedValue={lead.value} />}
                 {stage !== "WON" && stage !== "LOST" && (
                   <div>
                     <div className="field"><span>Follow up</span></div>
@@ -200,11 +196,11 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <span className="faint" style={{ fontSize: 12 }}>⌘/Ctrl + Enter to save</span>
                   <span style={{ display: "flex", gap: 8 }}>
-                    <button className="btn" onClick={resetForm} disabled={pending}>Cancel</button>
-                    <button className="btn btn-primary" onClick={save} disabled={pending}>{pending ? "Saving…" : "Save & next"}</button>
+                    <button type="button" className="btn" onClick={resetForm} disabled={pending}>Cancel</button>
+                    <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? "Saving…" : "Save & next"}</button>
                   </span>
                 </div>
-              </div>
+              </form>
             )}
             {!outcome && queue.length > 1 && <div style={{ marginTop: 14 }}><button className="btn btn-sm" onClick={skip}>Skip for now</button></div>}
           </section>

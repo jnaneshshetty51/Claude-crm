@@ -44,8 +44,8 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
 
       <section className="grid-kpi" aria-label="Key metrics">
         <div className="card kpi"><div className="label">New leads</div><div className="value num">{d.newLeads}</div><Delta now={d.newLeads} prev={d.prevNewLeads} /></div>
-        <div className="card kpi"><div className="label">Open pipeline</div><div className="value num">{compactMoney(d.pipelineValue)}</div><span className="delta faint">{d.openCount} active leads</span></div>
-        <div className="card kpi"><div className="label">Won revenue</div><div className="value num">{compactMoney(d.wonValue)}</div><Delta now={d.wonValue} prev={d.prevWonValue} /></div>
+        <div className="card kpi"><div className="label">Open pipeline</div><div className="value num">{compactMoney(d.pipelineValue)}</div><span className="delta faint">{d.openCount} active · {d.awaitingCount} awaiting payment</span></div>
+        <div className="card kpi"><div className="label">Revenue collected</div><div className="value num">{compactMoney(d.wonValue)}</div><Delta now={d.wonValue} prev={d.prevWonValue} /></div>
         <div className="card kpi"><div className="label">Calls made</div><div className="value num">{d.calls}</div>
           <span className="delta faint">{d.connectRate !== null ? `${d.connectRate}% connected` : "No calls yet"}{d.winRate !== null ? ` · ${d.winRate}% win rate` : ""}</span></div>
       </section>
@@ -63,7 +63,7 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
         </section>
 
         <section className="card card-pad" aria-labelledby="today">
-          <div className="card-title"><span id="today">Follow-ups today</span><Link href="/sales/follow-ups">See all</Link></div>
+          <div className="card-title"><span id="today">Today</span><Link href="/sales/follow-ups">Follow-ups</Link></div>
           {d.overdue > 0 && (
             <Link href="/sales/follow-ups" className="form-error" style={{ display: "block", marginBottom: 12 }}>
               {d.overdue} overdue follow-up{d.overdue > 1 ? "s" : ""} need attention
@@ -74,7 +74,7 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
           ) : d.dueToday.map((t) => (
             <Link key={t.id} href={`/sales/leads/${t.lead.id}`} className="list-row">
               <span className="tl-icon call"><Icon name="clock" size={15} /></span>
-              <span className="grow"><b className="ellip" style={{ display: "block", fontWeight: 500 }}>{t.lead.name}</b><span className="muted ellip" style={{ display: "block", fontSize: 12 }}>{t.title}</span></span>
+              <span className="grow"><b className="ellip" style={{ display: "block", fontWeight: 500 }}>{t.lead.name}</b><span className="muted ellip" style={{ display: "block", fontSize: 12 }}>{t.kind === "MEETING" ? "Meeting · " : t.kind === "ONBOARDING" ? "Onboarding · " : ""}{t.title}</span></span>
               <span className="muted num">{timeOnly(t.dueAt)}</span>
             </Link>
           ))}
@@ -107,12 +107,12 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
 
         {isManager(user) && (
           <section className="card card-pad" aria-labelledby="lb">
-            <div className="card-title"><span id="lb">Top closers</span><span className="faint">last {range}d</span></div>
-            {d.leaderboard.length === 0 ? <p className="muted">No won deals yet in this period.</p> : d.leaderboard.map((l, i) => (
+            <div className="card-title"><span id="lb">Top earners</span><span className="faint">last {range}d</span></div>
+            {d.leaderboard.length === 0 ? <p className="muted">No payments yet in this period.</p> : d.leaderboard.map((l, i) => (
               <div key={l.name} className="list-row">
                 <span className="faint num" style={{ width: 16 }}>{i + 1}</span>
                 <Avatar name={l.name} />
-                <span className="grow ellip">{l.name}<span className="muted"> · {l.count} won</span></span>
+                <span className="grow ellip">{l.name}<span className="muted"> · {l.count} paid</span></span>
                 <b className="num">{money(l.value)}</b>
               </div>
             ))}

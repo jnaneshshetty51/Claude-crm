@@ -15,8 +15,9 @@ Single organisation, role-based (no multi-tenancy yet). Web app first.
 | **Call queue** | Per rep, in order: due follow-ups → new leads (high priority, longest-waiting first) → retries of unanswered calls after N hours (up to M attempts). One-click outcomes, `1–8` keyboard shortcuts, follow-up presets, suggested next stage, `Ctrl+Enter` to save & move on. |
 | **WhatsApp** | Template composer with merge fields. *Open in WhatsApp Web* (prefilled, logged) **or** link the rep's own number (QR) and send from the CRM; replies from known leads land on the timeline; `STOP` marks do-not-contact. |
 | **Email** | Templates + SMTP send (Reply-To is the rep, logged on the lead) or open in the rep's mail app. |
-| **Leads & pipeline** | Search, saved views (untouched, overdue, no contact 7d, high priority, unassigned, archived), drag-and-drop board, lead timeline, follow-up tasks, reminders, notifications, export to XLSX/CSV. |
-| **Reports** | Rep performance, calls per day, source conversion, batch performance, CSV export. |
+| **Sales process** | New → Contacted → Qualified → **Meeting → Onboarding → Payment → Paid**. Each stage asks for what it needs (meeting time, onboarding time, payment details, lost reason). Meetings agenda with reminders, payments with instalments, manager void. See **[docs/PROCESS.md](docs/PROCESS.md)**. |
+| **Leads & pipeline** | Search, saved views (untouched, overdue, no contact 7d, stuck 7d+, high priority, unassigned, archived), drag-and-drop board, lead timeline, follow-up tasks, reminders, notifications, export to XLSX/CSV. |
+| **Reports & payments** | Conversion funnel, rep performance, source quality and revenue, batch performance, calls per day, payments received / awaiting payment, CSV exports. Revenue = money actually received. |
 | **Admin** | People, roles, work numbers, password reset, settings (sources, lost reasons, retry rules, default country code), audit log. |
 
 Roles: **Rep** sees and edits only their own leads. **Manager** sees everything, imports, assigns, reports.

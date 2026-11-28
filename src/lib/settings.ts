@@ -14,7 +14,7 @@ export type OrgSettings = {
 export const DEFAULT_SETTINGS: OrgSettings = {
   sources: ["Website", "Referral", "LinkedIn", "Paid ads", "Event", "Cold outreach", "Partner", "Other"],
   lostReasons: ["Price", "Chose a competitor", "No budget", "No response", "Bad timing", "Not a fit", "Wrong contact", "Other"],
-  defaultCountryCode: "",
+  defaultCountryCode: "91", // India
   noAnswerRetryHours: 4,
   maxCallAttempts: 6,
   orgName: "Atlas CRM",

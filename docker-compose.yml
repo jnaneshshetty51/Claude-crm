@@ -17,8 +17,8 @@ services:
     build:
       context: .
       args:
-        NEXT_PUBLIC_ORG_TIMEZONE: ${NEXT_PUBLIC_ORG_TIMEZONE:-UTC}
-        NEXT_PUBLIC_CURRENCY: ${NEXT_PUBLIC_CURRENCY:-USD}
+        NEXT_PUBLIC_ORG_TIMEZONE: ${NEXT_PUBLIC_ORG_TIMEZONE:-Asia/Kolkata}
+        NEXT_PUBLIC_CURRENCY: ${NEXT_PUBLIC_CURRENCY:-INR}
     restart: unless-stopped
     depends_on: { db: { condition: service_healthy } }
     environment:

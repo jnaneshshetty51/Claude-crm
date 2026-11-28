@@ -3,36 +3,36 @@ import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { STAGES } from "./constants";
-import { useOrg } from "@/components/OrgProvider";
 import { changeStage } from "./actions";
 import { compactMoney, shortDate } from "@/lib/format";
-import { Modal } from "@/components/Modal";
+import { StageDialog, stageNeedsDialog } from "./StageDialog";
+import { daysInStage } from "./logic";
 import { Avatar } from "./ui";
 
 export type BoardLead = {
   id: string; name: string; company: string | null; stage: string; value: number; priority: string;
-  owner: string | null; nextFollowUpAt: string | null;
+  owner: string | null; nextFollowUpAt: string | null; stageChangedAt: string; meetingAt: string | null; onboardingAt: string | null;
 };
 
 export function Board({ initial }: { initial: BoardLead[] }) {
   const router = useRouter();
-  const org = useOrg();
   const [leads, setLeads] = useState(initial);
   const [dragId, setDragId] = useState<string | null>(null);
   const dragRef = useRef<string | null>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
   const [over, setOver] = useState<string | null>(null);
-  const [lostFor, setLostFor] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ id: string; stage: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, start] = useTransition();
   const [prevInitial, setPrevInitial] = useState(initial);
   if (initial !== prevInitial) { setPrevInitial(initial); setLeads(initial); }
 
-  function move(id: string, stage: string, lostReason?: string) {
+  function move(id: string, stage: string) {
     const before = leads;
     setLeads((ls) => ls.map((l) => (l.id === id ? { ...l, stage } : l)));
     setError(null);
     start(async () => {
-      const r = await changeStage(id, stage, lostReason);
+      const r = await changeStage(id, stage);
       if (!r.ok) { setLeads(before); setError(r.error); } else router.refresh();
     });
   }
@@ -43,14 +43,19 @@ export function Board({ initial }: { initial: BoardLead[] }) {
     if (!id) return;
     const lead = leads.find((l) => l.id === id);
     if (!lead || lead.stage === stage) return;
-    if (stage === "LOST") setLostFor(id); else move(id, stage);
+    if (stageNeedsDialog(stage)) setDialog({ id, stage }); else move(id, stage);
   }
 
   const now = Date.now();
   return (
     <>
       {error && <div className="form-error" role="alert" style={{ marginBottom: 12 }}>{error}</div>}
-      <div className="board">
+      <div className="board" ref={boardRef}
+        onDragOver={(e) => { // scroll the board while a card is dragged near its left/right edge
+          const el = boardRef.current; if (!el || !dragRef.current) return;
+          const r = el.getBoundingClientRect();
+          if (e.clientX > r.right - 90) el.scrollLeft += 22; else if (e.clientX < r.left + 90) el.scrollLeft -= 22;
+        }}>
         {STAGES.map((s) => {
           const col = leads.filter((l) => l.stage === s.key);
           const sum = col.reduce((a, l) => a + l.value, 0);
@@ -81,7 +86,8 @@ export function Board({ initial }: { initial: BoardLead[] }) {
                     <div className="meta">
                       <span className="num"><b style={{ color: "var(--text)" }}>{l.value ? compactMoney(l.value) : "—"}</b>{l.priority === "HIGH" && <span className="tag-high"> ● High</span>}</span>
                       <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        {l.nextFollowUpAt && <span className={overdue ? "overdue" : ""}>{shortDate(l.nextFollowUpAt)}</span>}
+                        {s.open && daysInStage(l.stageChangedAt) >= 7 && l.stage !== "NEW" && <span className="stuck" title="Days in this stage">{daysInStage(l.stageChangedAt)}d</span>}
+                        {(l.stage === "MEETING" && l.meetingAt) || (l.stage === "ONBOARDING" && l.onboardingAt) ? <span className="muted">{shortDate((l.stage === "MEETING" ? l.meetingAt : l.onboardingAt)!)}</span> : l.nextFollowUpAt && <span className={overdue ? "overdue" : ""}>{shortDate(l.nextFollowUpAt)}</span>}
                         <Avatar name={l.owner} />
                       </span>
                     </div>
@@ -93,16 +99,7 @@ export function Board({ initial }: { initial: BoardLead[] }) {
           );
         })}
       </div>
-      <Modal open={!!lostFor} onClose={() => setLostFor(null)} title="Mark as lost">
-        <form action={(fd) => { const id = lostFor!; setLostFor(null); move(id, "LOST", String(fd.get("reason"))); }}>
-          <label className="field"><span>Why was this lead lost?</span>
-            <select className="select" name="reason" defaultValue="" required>
-              <option value="" disabled>Choose a reason</option>
-              {org.lostReasons.map((r) => <option key={r}>{r}</option>)}
-            </select></label>
-          <div className="modal-foot"><button type="button" className="btn" onClick={() => setLostFor(null)}>Cancel</button><button className="btn btn-primary">Mark lost</button></div>
-        </form>
-      </Modal>
+      <StageDialog lead={(() => { const l = leads.find((x) => x.id === dialog?.id); return l ? { id: l.id, name: l.name, value: l.value, meetingAt: l.meetingAt, onboardingAt: l.onboardingAt } : { id: "", name: "", value: 0 }; })()} stage={dialog?.stage ?? null} onClose={() => setDialog(null)} onDone={() => { setDialog(null); router.refresh(); }} />
     </>
   );
 }

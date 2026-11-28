@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-type R = { id: string; title: string; leadId: string; leadName: string };
+type R = { id: string; title: string; kind: string; leadId: string; leadName: string };
 const KEY = "crm_reminded";
 
 /** Polls for follow-ups that just came due; shows an in-app toast and (if allowed) a desktop notification. */
@@ -24,7 +24,7 @@ export function ReminderWatcher() {
         try { localStorage.setItem(KEY, JSON.stringify([...seen.current].slice(-200))); } catch { /* ignore */ }
         setToasts((t) => [...t, ...fresh].slice(-3));
         if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.hidden) {
-          fresh.forEach((r) => new Notification(`Follow-up due: ${r.leadName}`, { body: r.title, tag: r.id }));
+          fresh.forEach((r) => new Notification(r.kind === "FOLLOW_UP" ? `Follow-up due: ${r.leadName}` : `${r.kind === "MEETING" ? "Meeting" : "Onboarding call"} soon: ${r.leadName}`, { body: r.title, tag: r.id }));
         }
       } catch { /* offline — try again next tick */ }
     }
@@ -38,7 +38,7 @@ export function ReminderWatcher() {
     <div className="toast-stack" role="status" aria-live="polite">
       {toasts.map((r) => (
         <div key={r.id} className="toast-card">
-          <div><b>Follow-up due</b><div className="muted ellip">{r.leadName} · {r.title}</div></div>
+          <div><b>{r.kind === "FOLLOW_UP" ? "Follow-up due" : r.kind === "MEETING" ? "Meeting starting soon" : "Onboarding call starting soon"}</b><div className="muted ellip">{r.leadName} · {r.title}</div></div>
           <Link className="btn btn-sm btn-primary" href={`/sales/leads/${r.leadId}`} onClick={() => setToasts((t) => t.filter((x) => x.id !== r.id))}>Open</Link>
           <button className="btn btn-sm btn-icon" aria-label="Dismiss" onClick={() => setToasts((t) => t.filter((x) => x.id !== r.id))}>✕</button>
         </div>

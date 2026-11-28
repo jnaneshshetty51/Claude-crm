@@ -36,36 +36,51 @@ async function main() {
   const companies = ["Northwind", "Lumen Labs", "Acme Corp", "Brightside", "Kestrel", "Fathom", "Orbit Studio", "Helix Health", "Pinecone Foods", "Atlas Freight", "Juniper", "Meridian", "Tidewater", "Copperleaf", "Sable & Co"];
   const sources = ["Website", "Referral", "LinkedIn", "Paid ads", "Event", "Cold outreach", "Partner"] as const;
   const cities = ["Mumbai", "Bengaluru", "Delhi", "Pune", "Chennai", "Hyderabad", "Kolkata"] as const;
-  const stages = ["NEW", "NEW", "NEW", "CONTACTED", "CONTACTED", "QUALIFIED", "QUALIFIED", "PROPOSAL", "NEGOTIATION", "WON", "WON", "LOST"] as const;
+  const stages = ["NEW", "NEW", "NEW", "CONTACTED", "CONTACTED", "QUALIFIED", "QUALIFIED", "MEETING", "MEETING", "ONBOARDING", "PAYMENT", "WON", "WON", "LOST"] as const;
+  const order = ["NEW", "CONTACTED", "QUALIFIED", "MEETING", "ONBOARDING", "PAYMENT", "WON"];
   const lostWhy = ["Price", "Chose a competitor", "No budget", "No response"];
+  const modes = ["UPI", "UPI", "BANK_TRANSFER", "CARD", "CASH"] as const;
+  const hourAt = (d: Date, h: number) => { const x = new Date(d); x.setHours(h, 0, 0, 0); return x; };
 
   for (let i = 0; i < people.length; i++) {
     const name = people[i];
     const stage = pick(stages);
     const owner = i % 7 === 0 ? mgr : pick(reps);
-    const created = ago(Math.floor(rnd() * 60) + 1);
+    const created = ago(Math.floor(rnd() * 60) + 10);
     const closed = stage === "WON" || stage === "LOST";
+    const furthest = stage === "LOST" ? pick(["CONTACTED", "QUALIFIED", "MEETING", "ONBOARDING"] as const) : stage;
+    const rank = order.indexOf(furthest);
+    const value = Math.round((2 + rnd() * 48)) * 1000;
+    const inStageDays = Math.floor(rnd() * 12);
+    const meetingAt = rank >= 3 ? (stage === "MEETING" ? ahead(Math.floor(rnd() * 4) - 1, 11) : ago(inStageDays + 3)) : null;
+    const onboardingAt = rank >= 4 ? (stage === "ONBOARDING" ? ahead(Math.floor(rnd() * 3) - 1, 12) : ago(inStageDays + 1)) : null;
     const lead = await db.lead.create({
       data: {
-        name, company: pick(companies), city: pick(cities), source: pick(sources), stage, assignedAt: created, callAttempts: stage === "NEW" ? 0 : 2,
+        name, company: pick(companies), city: pick(cities), source: pick(sources), stage, furthestStage: furthest, assignedAt: created, callAttempts: stage === "NEW" ? 0 : 2,
         email: `${name.toLowerCase().replace(/[^a-z]+/g, ".")}@example.com`,
         phone: `+9198${String(10000000 + Math.floor(rnd() * 89999999))}`,
-        value: Math.round((2 + rnd() * 48) / 1) * 1000, priority: pick(["LOW", "MEDIUM", "MEDIUM", "HIGH"] as const),
-        ownerId: owner.id, createdAt: created, closedAt: closed ? ago(Math.floor(rnd() * 20)) : null,
+        value, priority: pick(["LOW", "MEDIUM", "MEDIUM", "HIGH"] as const),
+        ownerId: owner.id, createdAt: created, closedAt: closed ? ago(inStageDays) : null, stageChangedAt: ago(inStageDays), meetingAt, onboardingAt,
         lostReason: stage === "LOST" ? pick(lostWhy) : null,
         lastContactAt: stage === "NEW" ? null : ago(Math.floor(rnd() * 6)),
-        nextFollowUpAt: closed ? null : (i % 5 === 0 ? ago(1) : ahead(Math.floor(rnd() * 5))),
+        nextFollowUpAt: closed || ["MEETING", "ONBOARDING"].includes(stage) ? null : (i % 5 === 0 ? ago(1) : ahead(Math.floor(rnd() * 5))),
       },
     });
     const acts: { type: string; outcome?: string; body?: string; createdAt: Date; durationMin?: number }[] = [
       { type: "CREATED", body: `Lead added · ${lead.source}`, createdAt: created },
     ];
-    if (stage !== "NEW") {
+    if (rank >= 1 || stage === "LOST") {
       acts.push({ type: "CALL", outcome: "NO_ANSWER", body: "Tried the main line.", createdAt: new Date(created.getTime() + 2 * 3_600_000), durationMin: 0 });
-      acts.push({ type: "CALL", outcome: "CONNECTED", body: "Introduced the product; wants a follow-up demo.", createdAt: new Date(created.getTime() + day), durationMin: 8 });
+      acts.push({ type: "CALL", outcome: rank >= 3 ? "MEETING_SET" : "CONNECTED", body: rank >= 3 ? "Interested — booked a meeting." : "Introduced the product; wants a follow-up.", createdAt: new Date(created.getTime() + day), durationMin: 8 });
     }
-    for (const a of acts) await db.activity.create({ data: { ...a, leadId: lead.id, userId: owner.id } });
-    if (!closed) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, title: stage === "NEW" ? "Make first call" : "Follow up on demo", dueAt: lead.nextFollowUpAt! } });
+    if (meetingAt) acts.push({ type: "MEETING", outcome: "SCHEDULED", body: `Meeting with ${name}`, createdAt: new Date(created.getTime() + day + 3_600_000) });
+    for (const a of acts) await db.activity.create({ data: { ...a, leadId: lead.id, userId: owner.id, ...(a.type === "MEETING" ? { meta: { kind: "MEETING" } } : {}) } });
+
+    if (stage === "MEETING" && meetingAt) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, kind: "MEETING", title: `Meeting with ${name}`, dueAt: meetingAt } });
+    if (stage === "ONBOARDING" && onboardingAt) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, kind: "ONBOARDING", title: `Onboarding call with ${name}`, dueAt: onboardingAt } });
+    if (!closed && lead.nextFollowUpAt) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, title: stage === "NEW" ? "Make first call" : stage === "PAYMENT" ? "Check payment status" : "Follow up", dueAt: lead.nextFollowUpAt } });
+    if (stage === "PAYMENT" && !lead.nextFollowUpAt) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, title: "Check payment status", dueAt: ahead(1, 10) } });
+    if (stage === "WON") await db.payment.create({ data: { leadId: lead.id, recordedById: owner.id, amount: value, mode: pick(modes), reference: `UTR${100000000 + Math.floor(rnd() * 899999999)}`, paidAt: ago(inStageDays) } });
   }
   console.log("Seeded. Log in with admin@crm.test / manager@crm.test / sam@crm.test — password: password123");
   void admin;

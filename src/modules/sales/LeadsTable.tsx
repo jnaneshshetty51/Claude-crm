@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { STAGES, sourceLabel } from "./constants";
+import { BULK_SAFE_STAGES, STAGES, sourceLabel } from "./constants";
 import { bulkArchive, bulkAssign, bulkStage } from "./bulk-actions";
 import { Avatar, StageBadge } from "./ui";
 import { money, relTime, shortDate } from "@/lib/format";
@@ -52,7 +52,7 @@ export function LeadsTable({ rows, total, filters, canBulk, users }: { rows: Lea
           </select>
           <select className="select" style={{ width: "auto", height: 32 }} aria-label="Move to stage" value="" disabled={pending}
             onChange={(e) => { const v = e.target.value; if (v === "LOST") setLostFor(true); else if (v) run(() => bulkStage(target(), v), "Moved"); }}>
-            <option value="">Move to stage…</option>{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+            <option value="">Move to stage…</option>{STAGES.filter((s) => BULK_SAFE_STAGES.includes(s.key)).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
           <button className="btn btn-sm btn-danger" disabled={pending} onClick={() => { if (confirm(`Archive ${count.toLocaleString()} lead${count === 1 ? "" : "s"}? A manager can restore them later.`)) run(() => bulkArchive(target()), "Archived"); }}>Archive</button>
           <button className="btn btn-sm" onClick={() => { setSel(new Set()); setAllMatching(false); }}>Clear</button>

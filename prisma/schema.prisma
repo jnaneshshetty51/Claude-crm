@@ -26,6 +26,7 @@ model User {
   waSession          WaSession?
   waOutbox           WaOutbox[]
   batches            ImportBatch[]
+  payments           Payment[]
 }
 
 model Lead {
@@ -37,6 +38,10 @@ model Lead {
   city           String?
   source         String       @default("Other")
   stage          String       @default("NEW")
+  furthestStage  String       @default("NEW") // highest pipeline stage ever reached (drives the conversion funnel)
+  stageChangedAt DateTime     @default(now())
+  meetingAt      DateTime? // scheduled/last meeting
+  onboardingAt   DateTime? // scheduled/last onboarding call
   value          Int          @default(0)
   priority       String       @default("MEDIUM") // LOW | MEDIUM | HIGH
   lostReason     String?
@@ -59,6 +64,7 @@ model Lead {
   activities     Activity[]
   tasks          Task[]
   waOutbox       WaOutbox[]
+  payments       Payment[]
 
   @@index([stage])
   @@index([ownerId, stage])
@@ -95,6 +101,7 @@ model Task {
   lead       Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
   assigneeId String?
   assignee   User?     @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  kind       String    @default("FOLLOW_UP") // FOLLOW_UP | MEETING | ONBOARDING
   title      String
   dueAt      DateTime
   doneAt     DateTime?
@@ -102,6 +109,26 @@ model Task {
 
   @@index([dueAt])
   @@index([assigneeId, doneAt])
+}
+
+/// Money actually received from a lead. Revenue in reports is the sum of these (not the estimated deal value).
+model Payment {
+  id           String    @id @default(cuid())
+  leadId       String
+  lead         Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  amount       Int // whole rupees
+  mode         String // UPI | BANK_TRANSFER | CARD | CASH | CHEQUE | OTHER
+  reference    String? // UTR / transaction id / cheque no.
+  note         String?
+  paidAt       DateTime
+  recordedById String?
+  recordedBy   User?     @relation(fields: [recordedById], references: [id], onDelete: SetNull)
+  voidedAt     DateTime? // payments are voided, never deleted
+  voidReason   String?
+  createdAt    DateTime  @default(now())
+
+  @@index([paidAt])
+  @@index([leadId])
 }
 
 model ImportBatch {

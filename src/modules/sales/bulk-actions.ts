@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
 import { requireUser, isManager } from "@/lib/auth";
-import { STAGE_KEYS } from "./constants";
+import { BULK_SAFE_STAGES, PIPELINE, STAGE_KEYS } from "./constants";
 import { leadWhere, type LeadFilters } from "./queries";
 import { fail, refresh, type Result } from "./server";
 
@@ -48,13 +48,15 @@ export async function bulkStage(t: Target, stage: string, lostReason?: string): 
   if (!isManager(user)) return fail("Only managers can change stages in bulk");
   const p = stageSchema.safeParse({ stage, lostReason });
   if (!p.success) return fail("Invalid stage");
+  if (!BULK_SAFE_STAGES.includes(p.data.stage as never)) return fail("Meeting, onboarding and paid need dates or payment details — update those one lead at a time.");
   if (p.data.stage === "LOST" && !p.data.lostReason) return fail("Choose a reason for losing these leads");
   const leads = (await resolve(user, t)).filter(Boolean);
   if (!leads.length) return fail("No leads selected");
   const ids = leads.map((l) => l.id);
   const closed = stage === "WON" || stage === "LOST";
   await db.$transaction([
-    db.lead.updateMany({ where: { id: { in: ids } }, data: { stage, closedAt: closed ? new Date() : null, lostReason: stage === "LOST" ? p.data.lostReason : null, ...(closed ? { nextFollowUpAt: null } : {}) } }),
+    db.lead.updateMany({ where: { id: { in: ids } }, data: { stage, stageChangedAt: new Date(), closedAt: closed ? new Date() : null, lostReason: stage === "LOST" ? p.data.lostReason : null, ...(closed ? { nextFollowUpAt: null } : {}) } }),
+    ...(PIPELINE.includes(stage as never) ? [db.lead.updateMany({ where: { id: { in: ids }, furthestStage: { in: PIPELINE.slice(0, PIPELINE.indexOf(stage as never)) } }, data: { furthestStage: stage } })] : []),
     db.activity.createMany({ data: leads.filter((l) => l.stage !== stage).map((l) => ({ leadId: l.id, userId: user.id, type: "STAGE_CHANGE", body: `${l.stage}→${stage}${stage === "LOST" ? `|${p.data.lostReason}` : ""}` })) }),
     ...(closed ? [db.task.updateMany({ where: { leadId: { in: ids }, doneAt: null }, data: { doneAt: new Date() } })] : []),
   ]);

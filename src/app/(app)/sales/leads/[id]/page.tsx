@@ -3,11 +3,12 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { requireUser, isManager } from "@/lib/auth";
 import { leadDetail, listUsers } from "@/modules/sales/queries";
-import { outcomeMeta, sourceLabel, stageMeta } from "@/modules/sales/constants";
+import { outcomeMeta, sessionOutcomeLabel, sourceLabel, stageMeta } from "@/modules/sales/constants";
 import { dateTime, money, relTime } from "@/lib/format";
 import { Avatar, StageBadge } from "@/modules/sales/ui";
 import { ActionPanel, DncToggle, LeadMenu, StageStepper, TaskCheck } from "@/modules/sales/LeadPanels";
 import { ContactActions } from "@/modules/sales/ContactActions";
+import { ProcessCard } from "@/modules/sales/ProcessCard";
 import { Icon } from "@/components/Icon";
 import { db } from "@/lib/db";
 
@@ -29,6 +30,11 @@ function describe(a: { type: string; outcome: string | null; body: string | null
     return { icon: "swap", cls: "", title: `Moved ${stageMeta(from).label} → ${stageMeta(to).label}`, sub: "", body: reason ? `Reason: ${reason}` : null };
   }
   if (a.type === "NOTE") return { icon: "note", cls: "", title: "Note", sub: "", body: a.body };
+  if (a.type === "MEETING") {
+    const kind = (a.meta as { kind?: string } | null)?.kind === "ONBOARDING" ? "Onboarding call" : "Meeting";
+    if (a.outcome === "SCHEDULED") return { icon: "clock", cls: "call", title: `${kind} scheduled`, sub: "", body: null };
+    return { icon: "users", cls: "call", title: `${kind} · ${sessionOutcomeLabel((a.meta as { kind?: string } | null)?.kind ?? "MEETING", a.outcome)}`, sub: "", body: a.body };
+  }
   if (a.type === "EMAIL") return { icon: "mail", cls: "call", title: a.outcome === "IN" ? "Email received" : "Email sent", sub: (a.meta as { subject?: string } | null)?.subject ?? "", body: a.body };
   if (a.type === "WHATSAPP") return { icon: "chat", cls: "call", title: a.outcome === "IN" ? "WhatsApp received" : "WhatsApp sent", sub: (a.meta as { via?: string } | null)?.via === "click" ? "opened in WhatsApp Web" : "", body: a.body };
   return { icon: "spark", cls: "", title: a.body ?? "Lead created", sub: "", body: null };
@@ -41,6 +47,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   if (!lead) notFound();
   const now = new Date();
   const closed = lead.stage === "WON" || lead.stage === "LOST";
+  const panel = { id: lead.id, name: lead.name, value: lead.value, stage: lead.stage, meetingAt: lead.meetingAt?.toISOString() ?? null, onboardingAt: lead.onboardingAt?.toISOString() ?? null };
   const open = lead.tasks.filter((t) => !t.doneAt);
   const done = lead.tasks.filter((t) => t.doneAt).slice(0, 3);
 
@@ -63,7 +70,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
       </header>
 
       <div className="card card-pad" style={{ marginBottom: 16 }}>
-        <StageStepper id={lead.id} stage={lead.stage} />
+        <StageStepper lead={panel} />
         {lead.stage === "LOST" && lead.lostReason && <p className="muted" style={{ marginTop: 12 }}>Lost: {lead.lostReason}</p>}
       </div>
 
@@ -110,7 +117,12 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
         </aside>
 
         <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
-          {!lead.archivedAt && <ActionPanel leadId={lead.id} stage={lead.stage} closed={closed} />}
+          {!lead.archivedAt && (
+            <ProcessCard canVoid={isManager(user)}
+              lead={{ id: lead.id, name: lead.name, value: lead.value, stage: lead.stage, stageChangedAt: lead.stageChangedAt.toISOString(), meetingAt: panel.meetingAt, onboardingAt: panel.onboardingAt, lostReason: lead.lostReason }}
+              payments={lead.payments.map((p) => ({ id: p.id, amount: p.amount, mode: p.mode, reference: p.reference, paidAt: p.paidAt.toISOString(), by: p.recordedBy?.name ?? null, voidedAt: p.voidedAt?.toISOString() ?? null, voidReason: p.voidReason }))} />
+          )}
+          {!lead.archivedAt && <ActionPanel lead={panel} closed={closed} />}
           <section className="card card-pad" aria-label="Activity">
             <div className="card-title">Activity</div>
             <div className="timeline">

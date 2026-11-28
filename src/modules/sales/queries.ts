@@ -3,7 +3,8 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { isManager, type SessionUser } from "@/lib/auth";
 import { addDays, startOfDay } from "@/lib/tz";
-import { OPEN_STAGES, STAGES } from "./constants";
+import { CONNECTED_OUTCOMES, OPEN_STAGES, STAGES } from "./constants";
+import { paymentScope } from "./payments";
 import type { OrgSettings } from "@/lib/settings";
 
 /** Every lead query goes through this: reps see only their own leads, archived leads are hidden. */
@@ -19,6 +20,7 @@ export const VIEWS = [
   { key: "untouched", label: "Untouched" },
   { key: "overdue", label: "Overdue" },
   { key: "stale", label: "No contact 7d" },
+  { key: "stuck", label: "Stuck 7d+" },
   { key: "hot", label: "High priority" },
 ] as const;
 
@@ -43,6 +45,7 @@ export function leadWhere(u: SessionUser, f: LeadFilters): Prisma.LeadWhereInput
   if (f.view === "untouched") and.push({ stage: "NEW", lastContactAt: null });
   if (f.view === "stale") and.push({ stage: { in: OPEN_STAGES }, OR: [{ lastContactAt: null }, { lastContactAt: { lt: new Date(now.getTime() - 7 * 86_400_000) } }] });
   if (f.view === "unassigned" && isManager(u)) where.ownerId = null;
+  if (f.view === "stuck") and.push({ stage: { in: ["QUALIFIED", "MEETING", "ONBOARDING", "PAYMENT"] }, stageChangedAt: { lt: new Date(now.getTime() - 7 * 86_400_000) } });
   if (f.view === "hot") and.push({ priority: "HIGH", stage: { in: OPEN_STAGES } });
   if (f.view === "archived" && isManager(u)) where.archivedAt = { not: null };
   if (and.length) where.AND = and;
@@ -83,6 +86,7 @@ export async function leadDetail(u: SessionUser, id: string) {
       batch: { select: { id: true, name: true } },
       activities: { orderBy: { createdAt: "desc" }, take: 150, include: { user: { select: { name: true } } } },
       tasks: { orderBy: [{ doneAt: "asc" }, { dueAt: "asc" }] },
+      payments: { orderBy: { paidAt: "desc" }, include: { recordedBy: { select: { name: true } } } },
     },
   });
   return lead;
@@ -112,16 +116,16 @@ export async function dashboard(u: SessionUser, range: 7 | 30 | 90) {
   const sod = startOfDay();
   const dayEnd = addDays(now, 1);
 
-  const [newLeads, prevNewLeads, won, prevWon, lost, openAgg, byStage, calls, connected, dueToday, overdue, bySource, recent, leaderboard, untouched] = await Promise.all([
+  const [newLeads, prevNewLeads, won, prevWon, lost, openAgg, byStage, calls, connected, dueToday, overdue, bySource, recent, leaderboard, untouched, paidLeads, meetingsToday, awaiting] = await Promise.all([
     db.lead.count({ where: { ...scope, createdAt: { gte: since } } }),
     db.lead.count({ where: { ...scope, createdAt: { gte: prevSince, lt: since } } }),
-    db.lead.aggregate({ where: { ...scope, stage: "WON", closedAt: { gte: since } }, _count: true, _sum: { value: true } }),
-    db.lead.aggregate({ where: { ...scope, stage: "WON", closedAt: { gte: prevSince, lt: since } }, _count: true, _sum: { value: true } }),
+    db.payment.aggregate({ where: { ...paymentScope(u), paidAt: { gte: since } }, _count: true, _sum: { amount: true } }),
+    db.payment.aggregate({ where: { ...paymentScope(u), paidAt: { gte: prevSince, lt: since } }, _count: true, _sum: { amount: true } }),
     db.lead.count({ where: { ...scope, stage: "LOST", closedAt: { gte: since } } }),
     db.lead.aggregate({ where: { ...scope, stage: { in: OPEN_STAGES } }, _count: true, _sum: { value: true } }),
     db.lead.groupBy({ by: ["stage"], where: scope, _count: true, _sum: { value: true } }),
     db.activity.count({ where: { ...actScope, type: "CALL", createdAt: { gte: since } } }),
-    db.activity.count({ where: { ...actScope, type: "CALL", outcome: { in: ["CONNECTED", "INTERESTED", "CALLBACK", "NOT_INTERESTED"] }, createdAt: { gte: since } } }),
+    db.activity.count({ where: { ...actScope, type: "CALL", outcome: { in: CONNECTED_OUTCOMES }, createdAt: { gte: since } } }),
     db.task.findMany({
       where: { doneAt: null, dueAt: { gte: sod, lt: dayEnd }, ...taskScope },
       orderBy: { dueAt: "asc" }, take: 8, include: { lead: { select: { id: true, name: true, company: true } } },
@@ -133,29 +137,33 @@ export async function dashboard(u: SessionUser, range: 7 | 30 | 90) {
       include: { lead: { select: { id: true, name: true } }, user: { select: { name: true } } },
     }),
     isManager(u)
-      ? db.lead.groupBy({ by: ["ownerId"], where: { archivedAt: null, stage: "WON", closedAt: { gte: since }, ownerId: { not: null } }, _count: true, _sum: { value: true }, orderBy: { _sum: { value: "desc" } }, take: 5 })
+      ? db.$queryRaw<{ ownerId: string; n: bigint; s: bigint }[]>`SELECT l."ownerId", COUNT(DISTINCT p."leadId") AS n, SUM(p.amount) AS s FROM "Payment" p JOIN "Lead" l ON l.id = p."leadId" WHERE p."voidedAt" IS NULL AND l."archivedAt" IS NULL AND l."ownerId" IS NOT NULL AND p."paidAt" >= ${since} GROUP BY l."ownerId" ORDER BY s DESC LIMIT 5`
       : Promise.resolve([]),
     db.lead.count({ where: { ...scope, stage: "NEW", lastContactAt: null } }),
+    db.lead.count({ where: { ...scope, stage: "WON", closedAt: { gte: since } } }),
+    db.task.count({ where: { ...taskScope, doneAt: null, kind: { in: ["MEETING", "ONBOARDING"] }, dueAt: { gte: sod, lt: dayEnd } } }),
+    db.lead.aggregate({ where: { ...scope, stage: "PAYMENT" }, _count: true, _sum: { value: true } }),
   ]);
 
   const names = leaderboard.length
-    ? await db.user.findMany({ where: { id: { in: leaderboard.map((l) => l.ownerId!) } }, select: { id: true, name: true } })
+    ? await db.user.findMany({ where: { id: { in: leaderboard.map((l) => l.ownerId) } }, select: { id: true, name: true } })
     : [];
-  const decided = won._count + lost;
+  const decided = paidLeads + lost;
   const stageMap = Object.fromEntries(byStage.map((s) => [s.stage, { count: s._count, value: s._sum.value ?? 0 }]));
   const funnel = STAGES.filter((s) => s.open || s.key === "WON").map((s) => ({ ...s, count: stageMap[s.key]?.count ?? 0, value: stageMap[s.key]?.value ?? 0 }));
 
   return {
     now, untouched,
     newLeads, prevNewLeads,
-    wonCount: won._count, wonValue: won._sum.value ?? 0, prevWonValue: prevWon._sum.value ?? 0,
-    winRate: decided ? Math.round((won._count / decided) * 100) : null,
+    wonCount: paidLeads, wonValue: won._sum.amount ?? 0, prevWonValue: prevWon._sum.amount ?? 0,
+    winRate: decided ? Math.round((paidLeads / decided) * 100) : null,
+    meetingsToday, awaitingCount: awaiting._count, awaitingValue: awaiting._sum.value ?? 0,
     pipelineValue: openAgg._sum.value ?? 0, openCount: openAgg._count,
     calls, connected, connectRate: calls ? Math.round((connected / calls) * 100) : null,
     dueToday, overdue, funnel,
     bySource: bySource.map((s) => ({ source: s.source, count: s._count })).sort((a, b) => b.count - a.count),
     recent,
-    leaderboard: leaderboard.map((l) => ({ name: names.find((n) => n.id === l.ownerId)?.name ?? "—", count: l._count, value: l._sum.value ?? 0 })),
+    leaderboard: leaderboard.map((l) => ({ name: names.find((n) => n.id === l.ownerId)?.name ?? "—", count: Number(l.n), value: Number(l.s) })),
   };
 }
 
@@ -182,7 +190,7 @@ export async function callQueue(u: SessionUser, org: OrgSettings) {
       orderBy: { lastContactAt: "asc" }, take: 80, include,
     }),
     db.activity.count({ where: { userId: u.id, type: "CALL", createdAt: { gte: startOfDay() } } }),
-    db.activity.count({ where: { userId: u.id, type: "CALL", outcome: { in: ["CONNECTED", "INTERESTED", "CALLBACK", "NOT_INTERESTED"] }, createdAt: { gte: startOfDay() } } }),
+    db.activity.count({ where: { userId: u.id, type: "CALL", outcome: { in: CONNECTED_OUTCOMES }, createdAt: { gte: startOfDay() } } }),
     db.lead.count({ where: { ...mine, nextFollowUpAt: { gt: now } } }),
   ]);
   fresh.sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]); // stable: oldest-waiting stays first

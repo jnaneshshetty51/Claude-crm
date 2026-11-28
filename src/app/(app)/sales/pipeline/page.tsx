@@ -15,7 +15,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const [leads, users] = await Promise.all([pipelineLeads(user, owner), listUsers()]);
   return (
     <div className="page" style={{ maxWidth: "none" }}>
-      <PageHead title="Pipeline" sub="Drag leads between stages. Won and lost show the last 30 days.">
+      <PageHead title="Pipeline" sub="Drag leads between stages. Paid and lost show the last 30 days.">
         {isManager(user) && (
           <nav className="segmented" aria-label="Owner">
             <Link href="/sales/pipeline" aria-current={!owner}>Everyone</Link>
@@ -29,6 +29,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
       <Board initial={leads.map((l) => ({
         id: l.id, name: l.name, company: l.company, stage: l.stage, value: l.value, priority: l.priority,
         owner: l.owner?.name ?? null, nextFollowUpAt: l.nextFollowUpAt?.toISOString() ?? null,
+        stageChangedAt: l.stageChangedAt.toISOString(), meetingAt: l.meetingAt?.toISOString() ?? null, onboardingAt: l.onboardingAt?.toISOString() ?? null,
       }))} />
     </div>
   );

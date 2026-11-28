@@ -199,7 +199,7 @@ td.actions { position: relative; z-index: 1; }
 .bar-fill { height: 100%; border-radius: 99px; background: var(--c, var(--accent)); transition: width .6s var(--ease); min-width: 3px; }
 
 /* ---------- Pipeline ---------- */
-.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(268px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 12px; scroll-snap-type: x proximity; align-items: start; }
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(236px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 12px; scroll-snap-type: x proximity; align-items: start; }
 .col { background: var(--fill-2); border-radius: var(--r-lg); padding: 10px; min-height: 220px; scroll-snap-align: start; transition: background .15s, box-shadow .15s; }
 .col.over { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .col-head { display: flex; align-items: center; gap: 8px; padding: 4px 6px 10px; font-weight: 600; }
@@ -211,6 +211,7 @@ td.actions { position: relative; z-index: 1; }
 .lead-card .t { font-weight: 600; }
 .lead-card .meta { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: var(--text-2); font-size: 12px; }
 .overdue { color: var(--red); font-weight: 500; }
+.stuck { color: var(--orange); font-weight: 600; font-size: 11px; padding: 1px 6px; border-radius: 99px; background: color-mix(in srgb, var(--orange) 14%, transparent); }
 
 /* ---------- Lead detail ---------- */
 .detail { display: grid; grid-template-columns: 340px 1fr; gap: 16px; align-items: start; }
@@ -260,7 +261,7 @@ td.actions { position: relative; z-index: 1; }
 .contact-inline { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .desk-note { margin: 4px 0 10px; padding: 10px 12px; background: var(--fill-2); border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .desk-recent { display: grid; gap: 4px; font-size: 13px; padding: 10px 0 0; }
-.outcomes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.outcomes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .outcome { display: flex; align-items: center; gap: 8px; padding: 11px 12px; border-radius: 12px; background: var(--fill-2); font-weight: 500; text-align: left; transition: background .12s, transform .1s, box-shadow .12s; }
 .outcome:hover { background: var(--fill); }
 .outcome:active { transform: scale(.98); }
@@ -289,6 +290,17 @@ td.actions { position: relative; z-index: 1; }
 .daybar { width: 100%; background: var(--fill); border-radius: 6px 6px 2px 2px; display: flex; align-items: flex-end; overflow: hidden; }
 .daybar i { display: block; width: 100%; background: var(--accent); }
 .daycol span { position: absolute; bottom: -20px; font-size: 10px; color: var(--text-3); white-space: nowrap; }
+
+.next-step { padding: 11px 14px; border-radius: 12px; background: var(--fill-2); font-weight: 500; margin-bottom: 14px; }
+.next-step.warn { background: color-mix(in srgb, var(--orange) 14%, transparent); }
+.next-step.good { background: color-mix(in srgb, var(--green) 14%, transparent); }
+.milestones { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 16px; }
+.milestones > div > span { display: block; font-size: 12px; color: var(--text-2); margin-bottom: 2px; }
+.milestones i { color: var(--text-3); font-style: normal; }
+.stage-fields { display: grid; gap: 14px; padding: 14px; border-radius: 14px; background: var(--fill-2); }
+
+.funnel-row { display: grid; grid-template-columns: 130px 1fr 90px 110px; align-items: center; gap: 12px; padding: 7px 0; }
+@media (max-width: 820px) { .funnel-row { grid-template-columns: 96px 1fr 70px; } .funnel-row > :last-child { display: none; } }
 
 /* ---------- Modal ---------- */
 dialog.modal { border: 0; padding: 0; border-radius: 22px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); margin: auto; overflow: hidden; }
