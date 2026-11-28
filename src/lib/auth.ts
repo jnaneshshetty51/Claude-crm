@@ -5,9 +5,20 @@ import { redirect } from "next/navigation";
 import { db } from "./db";
 import { SESSION_COOKIE, verifySession } from "./session";
 
-import { can, type Capability, type Role } from "./permissions";
-export type { Role };
-export type SessionUser = { id: string; name: string; email: string; role: Role; phone: string | null; mustChangePassword: boolean };
+import type { Capability, DashboardKey } from "./permissions";
+import { getRoleMap } from "./roles";
+
+/** `role` is the role's key; `caps` is what that role allows right now (read fresh from the database on every request). */
+export type SessionUser = {
+  id: string; name: string; email: string; role: string; roleName: string; dashboard: DashboardKey; caps: Capability[];
+  phone: string | null; mustChangePassword: boolean;
+};
+
+type UserRow = { id: string; name: string; email: string; role: string; phone: string | null; mustChangePassword: boolean };
+export async function sessionUserFromRow(u: UserRow): Promise<SessionUser> {
+  const r = (await getRoleMap()).get(u.role);
+  return { id: u.id, name: u.name, email: u.email, role: u.role, roleName: r?.name ?? u.role, dashboard: r?.dashboard ?? "REP", caps: r?.capabilities ?? [], phone: u.phone, mustChangePassword: u.mustChangePassword };
+}
 
 export const getUser = cache(async (): Promise<SessionUser | null> => {
   const jar = await cookies();
@@ -15,7 +26,7 @@ export const getUser = cache(async (): Promise<SessionUser | null> => {
   if (!s) return null;
   const u = await db.user.findUnique({ where: { id: s.uid } });
   if (!u || !u.active || u.tokenVersion !== s.tv) return null;
-  return { id: u.id, name: u.name, email: u.email, role: u.role as Role, phone: u.phone, mustChangePassword: u.mustChangePassword };
+  return sessionUserFromRow(u);
 });
 
 /** Any signed-in user, even one who still has to change a temporary password. */
@@ -34,21 +45,17 @@ export async function requireUser(): Promise<SessionUser> {
 /** Signed in AND allowed to use this capability; otherwise bounced to their dashboard. */
 export async function requireCap(cap: Capability): Promise<SessionUser> {
   const u = await requireUser();
-  if (!can(u.role, cap)) redirect("/sales");
+  if (!u.caps.includes(cap)) redirect("/sales");
   return u;
 }
 
 export const requireManager = () => requireCap("manage");
 
-export async function requireAdmin(): Promise<SessionUser> {
-  const u = await requireUser();
-  if (u.role !== "ADMIN") redirect("/sales");
-  return u;
-}
+export const requireAdmin = () => requireCap("admin");
 
 /** Admin or Sales Manager. (Lead Manager, Finance etc. have their own, narrower capabilities.) */
-export const isManager = (u: Pick<SessionUser, "role">) => can(u.role, "manage");
-export const userCan = (u: Pick<SessionUser, "role">, cap: Capability) => can(u.role, cap);
+export const isManager = (u: Pick<SessionUser, "caps">) => u.caps.includes("manage");
+export const userCan = (u: Pick<SessionUser, "caps">, cap: Capability) => u.caps.includes(cap);
 
 export const PASSWORD_MIN = 10;
 export function passwordProblem(pw: string): string | null {

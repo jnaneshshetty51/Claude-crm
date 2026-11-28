@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { requireCap } from "@/lib/auth";
+import { rolesWith } from "@/lib/roles";
 import { db } from "@/lib/db";
 import { PageHead } from "@/modules/sales/ui";
 import { ImportWizard } from "@/modules/sales/ImportWizard";
@@ -12,10 +13,12 @@ export const dynamic = "force-dynamic";
 
 export default async function ImportPage() {
   await requireCap("importLeads");
-  const [reps, batches] = await Promise.all([
-    db.user.findMany({ where: { active: true, role: { in: ["ADMIN", "MANAGER", "REP", "ONBOARDING"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }),
+  const [owners, receivers] = await Promise.all([rolesWith("ownLeads"), rolesWith("receiveLeads")]);
+  const [people, batches] = await Promise.all([
+    db.user.findMany({ where: { active: true, role: { in: owners } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }),
     db.importBatch.findMany({ orderBy: { createdAt: "desc" }, take: 15, include: { uploadedBy: { select: { name: true } } } }),
   ]);
+  const reps = people.map((p) => ({ ...p, receives: receivers.includes(p.role) }));
   return (
     <div className="page" style={{ maxWidth: 980 }}>
       <PageHead title="Import leads" sub="Bring in leads from a CSV or Excel file and hand them out to your team." />

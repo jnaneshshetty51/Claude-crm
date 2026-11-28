@@ -144,6 +144,36 @@ try {
   ok((await mgr2.locator('a:has-text("Start calling")').count()) === 0, "“view as” shows another person's dashboard, read-only");
   ok((await mgr2.locator('select[aria-label="View dashboard as"] option', { hasText: "Alex" }).count()) === 0, "managers can't view the admin's dashboard");
 
+  console.log("Access control (admin manages roles and people)");
+  const adm = await page(); await login(adm, "admin@crm.test");
+  const roleName = `Support Rep ${tag}`, personEmail = `kiran${tag}@crm.test`;
+  await adm.goto(B + "/sales/access?tab=roles&role=new"); await adm.waitForSelector("input[name=name]");
+  await adm.selectOption("select >> nth=0", { label: "Sales Rep" }); await adm.fill("input[name=name]", roleName);
+  for (const k of ["callQueue", "recordPayments", "receiveLeads"]) await adm.uncheck(`input[name=cap][value=${k}]`);
+  await adm.click('button:has-text("Create role")'); await adm.waitForURL(/role=R_/, { waitUntil: "commit" }); await adm.waitForTimeout(800);
+  ok((await adm.locator(`a.role-item:has-text("${roleName}")`).count()) === 1, "an admin can create a custom role from a template");
+  await adm.goto(B + "/sales/access?tab=users"); await adm.click('button:has-text("Add person")');
+  await adm.fill("dialog input[name=name]", "Kiran Das"); await adm.fill("dialog input[name=email]", personEmail); await adm.selectOption("dialog select[name=role]", { label: roleName }); await adm.fill("dialog input[name=password]", "Temp-Pass-12345"); await adm.click("dialog button.btn-primary"); await adm.waitForTimeout(1500);
+  ok((await adm.locator(`tr:has-text("${personEmail}")`).count()) === 1, "an admin can add a person with that role");
+  const kp = await page(); await login(kp, personEmail, "Temp-Pass-12345");
+  ok(kp.url().endsWith("/change-password"), "a new person must choose their own password");
+  await kp.fill("input[name=current]", "Temp-Pass-12345"); await kp.fill("input[name=next]", "Kiran-new-pass-77"); await kp.fill("input[name=confirm]", "Kiran-new-pass-77"); await kp.click("button.btn-primary"); await kp.waitForTimeout(2000);
+  const navOf = async (pg) => (await pg.locator("aside nav a").allInnerTexts()).join("|");
+  ok(!(await navOf(kp)).includes("Call queue") && (await navOf(kp)).includes("Leads"), "the person's menu matches exactly what their role allows");
+  await kp.goto(B + "/sales/call"); ok(new URL(kp.url()).pathname === "/sales", "a permission the role lacks is enforced on the server");
+  await adm.goto(B + "/sales/access?tab=roles"); await adm.click(`a.role-item:has-text("${roleName}")`); await adm.waitForSelector("input[name=cap]");
+  await adm.check("input[name=cap][value=callQueue]"); await adm.click('button:has-text("Save changes")'); await adm.waitForTimeout(1500);
+  await kp.goto(B + "/sales"); ok((await navOf(kp)).includes("Call queue"), "granting a permission takes effect immediately, without signing in again");
+  await adm.goto(B + "/sales/access?tab=roles&role=ADMIN"); ok((await adm.locator('button:has-text("Save changes")').count()) === 0 && (await adm.locator("input[name=name]").isDisabled()), "the Admin role is locked");
+  await adm.goto(B + "/sales/access?tab=roles"); await adm.click(`a.role-item:has-text("${roleName}")`); adm.once("dialog", (d) => d.accept()); await adm.click('button:has-text("Delete")'); await adm.waitForTimeout(1000);
+  ok((await adm.locator(".form-error").allTextContents()).join().includes("Move them"), "a role that people hold can't be deleted");
+  await adm.goto(B + "/sales/access?tab=users"); const meRow = adm.locator("tr", { hasText: "admin@crm.test" }); await meRow.locator('button:has-text("Edit")').click();
+  ok((await adm.locator("dialog input[disabled]").count()) > 0 && (await meRow.locator('button:has-text("Deactivate")').count()) === 0, "admins can't change their own role or deactivate themselves");
+  await adm.keyboard.press("Escape");
+  adm.once("dialog", (d) => d.accept()); await adm.locator("tr", { hasText: personEmail }).locator('button:has-text("Sign out")').click(); await adm.waitForTimeout(1500);
+  await kp.goto(B + "/sales"); ok(new URL(kp.url()).pathname === "/login", "“sign out everywhere” ends the person's sessions");
+  const rep3 = await page(); await login(rep3, "sam@crm.test"); await rep3.goto(B + "/sales/access"); ok(new URL(rep3.url()).pathname === "/sales", "only administrators can open Users & access");
+
   console.log("Mobile");
   const mob = await page({ width: 390, height: 844 }); await login(mob, "sam@crm.test");
   ok(!(await mob.evaluate(() => document.documentElement.scrollWidth > innerWidth)), "no horizontal scroll on a phone");

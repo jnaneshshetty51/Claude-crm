@@ -19,7 +19,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
         {isManager(user) && (
           <nav className="segmented" aria-label="Owner">
             <Link href="/sales/pipeline" aria-current={!owner}>Everyone</Link>
-            {users.filter((u) => u.role !== "ADMIN").map((u) => (
+            {users.map((u) => (
               <Link key={u.id} href={`/sales/pipeline?owner=${u.id}`} aria-current={owner === u.id}>{u.name.split(" ")[0]}</Link>
             ))}
           </nav>

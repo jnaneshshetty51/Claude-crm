@@ -9,6 +9,7 @@ import { paymentScope } from "../payments";
 import { progressFor, teamTargets, type TargetValues } from "../targets";
 import { ageBuckets } from "./pace";
 import { batchReport, sourceReport } from "../reports";
+import { getRoleMap, rolesWith, rolesWithout } from "@/lib/roles";
 
 const SESSIONS = ["MEETING", "ONBOARDING"];
 const daysSince = (d: Date, now = new Date()) => (now.getTime() - d.getTime()) / 86_400_000;
@@ -50,13 +51,15 @@ export async function onboardingData(u: SessionUser) {
 }
 
 // ------------------------------------------------------------------------------------- Sales manager
-export type ScoreRow = { id: string; name: string; role: string; callsToday: number; connectedToday: number; meetings: number; revenue: number; waiting: number; open: number; overdue: number; target: TargetValues };
+export type ScoreRow = { id: string; name: string; role: string; roleName: string; callsToday: number; connectedToday: number; meetings: number; revenue: number; waiting: number; open: number; overdue: number; target: TargetValues };
 
 export async function teamScoreboard(): Promise<ScoreRow[]> {
   const sod = startOfDay(), now = new Date();
   const { start, end } = monthRange();
+  const roleKeys = await rolesWithout("ownLeads", "manage"); // the frontline: people who hold leads but aren't managers
+  const roleMap = await getRoleMap();
   const [users, calls, meetings, revenue, waiting, open, overdue, targets] = await Promise.all([
-    db.user.findMany({ where: { active: true, role: { in: ["REP", "ONBOARDING"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }),
+    db.user.findMany({ where: { active: true, role: { in: roleKeys } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }),
     db.activity.groupBy({ by: ["userId", "outcome"], where: { type: "CALL", createdAt: { gte: sod }, userId: { not: null } }, _count: true }),
     db.activity.groupBy({ by: ["userId"], where: { type: "MEETING", outcome: "SCHEDULED", createdAt: { gte: start, lt: end }, userId: { not: null } }, _count: true }),
     db.$queryRaw<{ ownerId: string; s: bigint }[]>`SELECT l."ownerId", SUM(p.amount) AS s FROM "Payment" p JOIN "Lead" l ON l.id = p."leadId" WHERE p."voidedAt" IS NULL AND p."paidAt" >= ${start} AND p."paidAt" < ${end} AND l."ownerId" IS NOT NULL GROUP BY l."ownerId"`,
@@ -67,7 +70,7 @@ export async function teamScoreboard(): Promise<ScoreRow[]> {
   ]);
   const CONN = ["CONNECTED", "INTERESTED", "CALLBACK", "NOT_INTERESTED", "MEETING_SET"];
   return users.map((u) => ({
-    id: u.id, name: u.name, role: u.role,
+    id: u.id, name: u.name, role: u.role, roleName: roleMap.get(u.role)?.name ?? u.role,
     callsToday: calls.filter((c) => c.userId === u.id).reduce((s, c) => s + c._count, 0),
     connectedToday: calls.filter((c) => c.userId === u.id && c.outcome && CONN.includes(c.outcome)).reduce((s, c) => s + c._count, 0),
     meetings: meetings.find((m) => m.userId === u.id)?._count ?? 0,
@@ -98,7 +101,7 @@ export async function leadOpsData() {
   const { start } = monthRange();
   const [pool, reps, waiting, open, untouched, batchesMonth, noPhone, batches, sources, speed, poolTotal] = await Promise.all([
     db.lead.findMany({ where: { archivedAt: null, ownerId: null, stage: { in: OPEN_STAGES } }, orderBy: { createdAt: "asc" }, take: 6, select: { id: true, name: true, source: true, createdAt: true } }),
-    db.user.findMany({ where: { active: true, role: "REP" }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }), // callers: the people leads are dealt to
+    db.user.findMany({ where: { active: true, role: { in: await rolesWith("receiveLeads") } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }), // the people leads are dealt to
     db.lead.groupBy({ by: ["ownerId"], where: { archivedAt: null, stage: "NEW", lastContactAt: null, ownerId: { not: null } }, _count: true }),
     db.lead.groupBy({ by: ["ownerId"], where: { archivedAt: null, stage: { in: OPEN_STAGES }, ownerId: { not: null } }, _count: true }),
     db.lead.findMany({ where: { archivedAt: null, stage: "NEW", lastContactAt: null, ownerId: { not: null } }, select: { ownerId: true, assignedAt: true, createdAt: true }, take: 5000 }),
@@ -148,7 +151,7 @@ export async function financeData() {
 export async function adminData() {
   const now = new Date();
   const { start, end } = monthRange();
-  const [roles, failedLogins, beat, sessions, recentAudit, unassigned, noPhone, stuck, unverifiedOld, unloggedOld, revenue, pipeline, lastImport, usersNeverSignedIn] = await Promise.all([
+  const [roles, failedLogins, beat, sessions, recentAudit, unassigned, noPhone, stuck, unverifiedOld, unloggedOld, revenue, pipeline, lastImport, usersNeverSignedIn, staleLogins, tempPw, customRoles, accessChanges, adminCount] = await Promise.all([
     db.user.groupBy({ by: ["role"], where: { active: true }, _count: true }),
     db.auditLog.count({ where: { action: "auth.login_failed", createdAt: { gte: addDays(now, -1) } } }),
     db.setting.findUnique({ where: { key: "wa_worker" } }),
@@ -163,11 +166,17 @@ export async function adminData() {
     db.lead.aggregate({ where: { archivedAt: null, stage: { in: OPEN_STAGES } }, _sum: { value: true }, _count: true }),
     db.importBatch.findFirst({ where: { undoneAt: null }, orderBy: { createdAt: "desc" }, select: { name: true, createdAt: true, created: true } }),
     db.user.count({ where: { active: true, lastLoginAt: null } }),
+    db.user.count({ where: { active: true, lastLoginAt: { lt: addDays(now, -30) } } }),
+    db.user.count({ where: { active: true, mustChangePassword: true, lastLoginAt: { not: null } } }),
+    db.role.count({ where: { isSystem: false } }),
+    db.auditLog.findMany({ where: { OR: [{ action: { startsWith: "access." } }, { action: { startsWith: "user." } }] }, orderBy: { createdAt: "desc" }, take: 6 }),
+    rolesWith("admin").then((keys) => db.user.count({ where: { active: true, role: { in: keys } } })),
   ]);
   const at = (beat?.value as { at?: string; mode?: string } | undefined)?.at;
+  const roleNames = Object.fromEntries([...(await getRoleMap()).values()].map((r) => [r.key, r.name]));
   return {
-    roles, failedLogins, workerOnline: !!at && now.getTime() - new Date(at).getTime() < 45_000, workerMode: (beat?.value as { mode?: string } | undefined)?.mode ?? null,
+    roles, roleNames, failedLogins, workerOnline: !!at && now.getTime() - new Date(at).getTime() < 45_000, workerMode: (beat?.value as { mode?: string } | undefined)?.mode ?? null,
     sessions, smtp: !!process.env.SMTP_HOST, recentAudit, unassigned, noPhone, stuck, unverifiedOld, unloggedOld,
-    revenue: revenue._sum.amount ?? 0, paidCount: revenue._count, pipelineValue: pipeline._sum.value ?? 0, openCount: pipeline._count, lastImport, usersNeverSignedIn,
+    revenue: revenue._sum.amount ?? 0, paidCount: revenue._count, pipelineValue: pipeline._sum.value ?? 0, openCount: pipeline._count, lastImport, usersNeverSignedIn, staleLogins, tempPw, customRoles, accessChanges, adminCount,
   };
 }

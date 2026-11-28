@@ -12,7 +12,8 @@ model User {
   name               String
   email              String         @unique
   passwordHash       String
-  role               String         @default("REP") // ADMIN | MANAGER | REP
+  role               String         @default("REP") // key of a Role (see below)
+  roleDef            Role           @relation(fields: [role], references: [key], onUpdate: Cascade, onDelete: Restrict)
   active             Boolean        @default(true)
   mustChangePassword Boolean        @default(false)
   tokenVersion       Int            @default(0) // bump to invalidate all sessions
@@ -29,6 +30,19 @@ model User {
   payments           Payment[]       @relation("PaymentRecorder")
   verifiedPayments   Payment[]       @relation("PaymentVerifier")
   targets            Target[]
+}
+
+/// A named bundle of permissions plus a dashboard layout. Edited by admins; every person has exactly one.
+model Role {
+  key          String   @id // "ADMIN", "REP", … or "R_<id>" for custom roles
+  name         String
+  description  String   @default("")
+  dashboard    String   @default("REP") // ADMIN | MANAGER | LEAD_OPS | REP | ONBOARDING | FINANCE
+  capabilities String[]
+  isSystem     Boolean  @default(false) // shipped defaults: can be edited (except Admin) but not deleted
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  users        User[]
 }
 
 model Lead {

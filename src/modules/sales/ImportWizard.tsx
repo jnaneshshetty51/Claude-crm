@@ -4,10 +4,9 @@ import { useRef, useState, useTransition } from "react";
 import { Icon } from "@/components/Icon";
 import { useOrg } from "@/components/OrgProvider";
 import { FIELDS, type FieldKey } from "./importing";
-import { roleLabel } from "@/lib/permissions";
 import { previewImport, runImport, type ImportPreview, type ImportSummary } from "./import-actions";
 
-type Rep = { id: string; name: string; role: string };
+type Rep = { id: string; name: string; role: string; receives: boolean };
 const STEPS = ["Upload", "Match columns", "Assign", "Review"];
 
 export function ImportWizard({ reps }: { reps: Rep[] }) {
@@ -21,7 +20,7 @@ export function ImportWizard({ reps }: { reps: Rep[] }) {
   const [batchName, setBatchName] = useState("");
   const [source, setSource] = useState(org.sources[0] ?? "Other");
   const [strategy, setStrategy] = useState<"ROUND_ROBIN" | "SINGLE" | "UNASSIGNED">("ROUND_ROBIN");
-  const [repIds, setRepIds] = useState<string[]>(reps.filter((r) => r.role === "REP").map((r) => r.id));
+  const [repIds, setRepIds] = useState<string[]>(reps.filter((r) => r.receives).map((r) => r.id));
   const [dupes, setDupes] = useState<"skip" | "update">("skip");
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [done, setDone] = useState(false);
@@ -184,7 +183,7 @@ export function ImportWizard({ reps }: { reps: Rep[] }) {
                   <label key={r.id} className="badge" style={{ padding: "8px 12px", justifyContent: "flex-start", gap: 8 }}>
                     <input type={strategy === "SINGLE" ? "radio" : "checkbox"} name="reps" checked={repIds.includes(r.id)}
                       onChange={(e) => setRepIds((cur) => strategy === "SINGLE" ? [r.id] : e.target.checked ? [...cur, r.id] : cur.filter((x) => x !== r.id))} />
-                    {r.name}<span className="faint">{r.role === "REP" ? "" : roleLabel(r.role)}</span>
+                    {r.name}<span className="faint">{r.receives ? "" : org.roleNames[r.role] ?? ""}</span>
                   </label>
                 ))}
               </div>

@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { isManager, userCan, type SessionUser } from "@/lib/auth";
 import { canSeeLead } from "./server";
+import { rolesWith } from "@/lib/roles";
 import { addDays, startOfDay } from "@/lib/tz";
 import { CONNECTED_OUTCOMES, OPEN_STAGES, STAGES } from "./constants";
 import { paymentScope } from "./payments";
@@ -11,9 +12,11 @@ import type { OrgSettings } from "@/lib/settings";
 /** Every lead query goes through this: reps see only their own leads, archived leads are hidden. */
 export const leadScope = (u: SessionUser): Prisma.LeadWhereInput => {
   if (userCan(u, "seeAllLeads")) return { archivedAt: null };
-  if (u.role === "FINANCE") return { archivedAt: null, payments: { some: { voidedAt: null } } };
-  // reps & onboarding: their own leads, plus leads where they were given a meeting / onboarding call
-  return { archivedAt: null, OR: [{ ownerId: u.id }, { tasks: { some: { assigneeId: u.id, kind: { in: ["MEETING", "ONBOARDING"] } } } }] };
+  // people who work leads: their own, plus leads where they were given a meeting / onboarding call
+  if (userCan(u, "workLeads")) return { archivedAt: null, OR: [{ ownerId: u.id }, { tasks: { some: { assigneeId: u.id, kind: { in: ["MEETING", "ONBOARDING"] } } } }] };
+  // payment people: only the leads that have a payment (read-only context for verifying it)
+  if (userCan(u, "seePayments") || userCan(u, "verifyPayments")) return { archivedAt: null, payments: { some: { voidedAt: null } } };
+  return { archivedAt: null, id: "__no_access__" };
 };
 
 /** Follow-ups, meetings and onboarding calls this person is responsible for (managers: everyone's). */
@@ -105,8 +108,8 @@ export async function leadDetail(u: SessionUser, id: string) {
 }
 
 /** People who can own leads / take meetings (the "assign to" lists). */
-export function listUsers() {
-  return db.user.findMany({ where: { active: true, role: { in: ["ADMIN", "MANAGER", "REP", "ONBOARDING"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } });
+export async function listUsers() {
+  return db.user.findMany({ where: { active: true, role: { in: await rolesWith("ownLeads") } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } });
 }
 
 export async function followUps(u: SessionUser) {

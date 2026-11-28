@@ -3,7 +3,6 @@ import type { SessionUser } from "@/lib/auth";
 import { Icon } from "@/components/Icon";
 import { compactMoney, dateTime, money, relTime, shortDate, timeOnly } from "@/lib/format";
 import { hourInTz, monthRange } from "@/lib/tz";
-import { roleLabel } from "@/lib/permissions";
 import { PageHead, Avatar } from "../ui";
 import { paymentModeLabel, sourceLabel, stageMeta } from "../constants";
 import { daysInStage } from "../logic";
@@ -47,10 +46,10 @@ export async function RepDashboard({ u, users, readOnly }: { u: SessionUser; use
   return (
     <>
       <PageHead title={`${greeting()}, ${first(u.name)}`} sub={queueTotal ? `${queueTotal} lead${queueTotal === 1 ? "" : "s"} in your queue today.` : "Your queue is clear."}>
-        {!readOnly && <><Link href="/sales/call" className="btn btn-primary"><Icon name="phone" size={15} /> Start calling</Link><NewLeadButton users={users as never} canAssign={false} meId={u.id} /></>}
+        {!readOnly && <>{u.caps.includes("callQueue") && <Link href="/sales/call" className="btn btn-primary"><Icon name="phone" size={15} /> Start calling</Link>}{u.caps.includes("editLeads") && <NewLeadButton users={users as never} canAssign={false} meId={u.id} />}</>}
       </PageHead>
       <section className="grid-kpi">
-        <Kpi label="In your queue" value={queueTotal} sub={`${d.q.counts.due} due · ${d.q.counts.fresh} new · ${d.q.counts.retry} retries`} href={readOnly ? undefined : "/sales/call"} />
+        <Kpi label="In your queue" value={queueTotal} sub={`${d.q.counts.due} due · ${d.q.counts.fresh} new · ${d.q.counts.retry} retries`} href={readOnly || !u.caps.includes("callQueue") ? undefined : "/sales/call"} />
         <Kpi label="Calls today" value={d.q.callsToday} sub={target.callsPerDay ? `target ${target.callsPerDay}` : d.q.callsToday ? `${Math.round((d.q.connectedToday / d.q.callsToday) * 100)}% connected` : "—"} />
         <Kpi label="Meetings booked" value={meetings} sub="this month" />
         <Kpi label="Revenue collected" value={compactMoney(revenue)} sub="this month" />
@@ -188,7 +187,7 @@ export async function ManagerDashboard({ u, users, range, onViewAs }: { u: Sessi
               const cp = pace(s.callsToday, s.target.callsPerDay, 1, 1), mpp = pace(s.meetings, s.target.meetings, elapsed, days), rpp = pace(s.revenue, s.target.revenue, elapsed, days);
               return (
                 <tr key={s.id}>
-                  <td><span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}><Avatar name={s.name} /><span><span className="primary">{s.name}</span><div className="secondary">{roleLabel(s.role)}</div></span></span></td>
+                  <td><span style={{ display: "inline-flex", gap: 10, alignItems: "center" }}><Avatar name={s.name} /><span><span className="primary">{s.name}</span><div className="secondary">{s.roleName}</div></span></span></td>
                   <td className="num"><b>{s.callsToday}</b>{s.target.callsPerDay ? <span className="faint"> / {s.target.callsPerDay}</span> : null}{s.target.callsPerDay ? <div className={`pace ${cp.state === "none" ? "none" : cp.pct >= 100 ? "done" : cp.pct >= 60 ? "on" : "slightly"}`} style={{ fontSize: 11 }}>{cp.pct}%</div> : null}</td>
                   <td className="num">{s.connectedToday}{s.callsToday ? <span className="faint"> · {Math.round((s.connectedToday / s.callsToday) * 100)}%</span> : null}</td>
                   <td className="num">{s.meetings}{s.target.meetings ? <span className="faint"> / {s.target.meetings}</span> : null}{s.target.meetings ? <div className={`pace ${mpp.state}`} style={{ fontSize: 11 }}>{mpp.pct}%</div> : null}</td>
@@ -378,7 +377,7 @@ export async function AdminDashboard({ u }: { u: SessionUser }) {
   return (
     <>
       <PageHead title={`${greeting()}, ${first(u.name)}`} sub="System health, people and data quality at a glance.">
-        <Link href="/sales/team" className="btn"><Icon name="shield" size={15} /> Team</Link>
+        <Link href="/sales/access" className="btn btn-primary"><Icon name="shield" size={15} /> Users &amp; access</Link>
         <Link href="/sales/settings" className="btn"><Icon name="cog" size={15} /> Settings</Link>
       </PageHead>
       <section className="grid-kpi">
@@ -395,8 +394,14 @@ export async function AdminDashboard({ u }: { u: SessionUser }) {
           <div className="list-row"><span className="grow">Email sending (SMTP)</span>{status(d.smtp, "Configured", "Not set up")}</div>
           <div className="list-row"><span className="grow">Last import</span><span className="muted">{d.lastImport ? `${d.lastImport.name} · ${relTime(d.lastImport.createdAt)}` : "none yet"}</span></div>
         </Panel>
-        <Panel title="People by role" href="/sales/team" hrefLabel="Manage">
-          {d.roles.sort((a, b) => b._count - a._count).map((r) => (<div key={r.role} className="list-row"><span className="role-pill">{roleLabel(r.role)}</span><span className="grow" /><b className="num">{r._count}</b></div>))}
+        <Panel title="People & access" href="/sales/access" hrefLabel="Manage">
+          {d.roles.sort((a, b) => b._count - a._count).map((r) => (<div key={r.role} className="list-row"><span className="role-pill">{d.roleNames[r.role] ?? r.role}</span><span className="grow" /><b className="num">{r._count}</b></div>))}
+          <div style={{ marginTop: 10 }}>
+            <Alert n={d.adminCount === 1 ? 1 : 0} text="administrator only — add a second so you can’t be locked out." href="/sales/access?tab=review" good={`${d.adminCount} administrators`} />
+            <Alert n={d.usersNeverSignedIn} text="never signed in" href="/sales/access?tab=users" good="Everyone has signed in" />
+            <Alert n={d.staleLogins} text="haven’t signed in for 30+ days" href="/sales/access?tab=review" good="No dormant accounts" />
+            <Alert n={d.tempPw} text="still on a temporary password" good="No temporary passwords left" />
+          </div>
         </Panel>
       </div>
 
@@ -408,10 +413,16 @@ export async function AdminDashboard({ u }: { u: SessionUser }) {
           <Alert n={d.unverifiedOld} text="payments unverified for 3+ days" href="/sales/payments" good="Payments are being verified promptly" />
           <Alert n={d.unloggedOld} text="sessions with no result for a day+" href="/sales/meetings" good="Sessions are being logged" />
         </Panel>
+        <div className="stack">
+        <Panel title="Recent access changes" href="/sales/audit" hrefLabel="Audit log">
+          {d.accessChanges.length === 0 ? <Quiet>No access changes yet.</Quiet> : d.accessChanges.map((a) => (
+            <div key={a.id} className="list-row"><span className="grow ellip"><span className="badge">{a.action.replace("access.", "").replace("user.", "").replace(/_/g, " ")}</span> <span className="muted">{(a.detail as { name?: string } | null)?.name ?? ""} · by {a.userName ?? "system"}</span></span><span className="faint" style={{ fontSize: 12 }}>{relTime(a.createdAt)}</span></div>))}
+        </Panel>
         <Panel title="Recent activity" href="/sales/audit" hrefLabel="Audit log">
           {d.recentAudit.length === 0 ? <Quiet>Nothing yet.</Quiet> : d.recentAudit.map((a) => (
             <div key={a.id} className="list-row"><span className="grow ellip"><span className="badge">{a.action}</span> <span className="muted">{a.userName ?? "system"}</span></span><span className="faint" style={{ fontSize: 12 }}>{relTime(a.createdAt)}</span></div>))}
         </Panel>
+        </div>
       </div>
       <p className="faint" style={{ fontSize: 12 }}>Tip: use “View as” above to open any person’s dashboard and see exactly what they see. {dateTime(new Date())}</p>
     </>

@@ -4,7 +4,6 @@ import { PAYMENT_MODES, stageMeta } from "./constants";
 import { needsOf } from "./logic";
 import { addDays, toInputValue } from "@/lib/tz";
 import { currencySymbol } from "@/lib/format";
-import { roleLabel } from "@/lib/permissions";
 
 /** "Who takes it?" — defaults to the lead's owner. */
 export function AssigneeSelect({ label = "Who takes it?" }: { label?: string }) {
@@ -12,7 +11,7 @@ export function AssigneeSelect({ label = "Who takes it?" }: { label?: string }) 
   if (org.people.length < 2) return null;
   return (
     <label className="field"><span>{label}</span>
-      <select className="select" name="assigneeId" defaultValue=""><option value="">Same as lead owner</option>{org.people.map((p) => <option key={p.id} value={p.id}>{p.name} · {roleLabel(p.role)}</option>)}</select></label>
+      <select className="select" name="assigneeId" defaultValue=""><option value="">Same as lead owner</option>{org.people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.roleName}</option>)}</select></label>
   );
 }
 

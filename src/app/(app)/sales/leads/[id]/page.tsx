@@ -119,7 +119,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
 
         <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
           {!lead.archivedAt && (
-            <ProcessCard canVoid={isManager(user)} canPay={canWork} canVerify={userCan(user, "verifyPayments")}
+            <ProcessCard canVoid={isManager(user)} canPay={userCan(user, "recordPayments")} canVerify={userCan(user, "verifyPayments")}
               lead={{ id: lead.id, name: lead.name, value: lead.value, stage: lead.stage, stageChangedAt: lead.stageChangedAt.toISOString(), meetingAt: panel.meetingAt, onboardingAt: panel.onboardingAt, lostReason: lead.lostReason,
                 meetingWith: lead.tasks.find((t) => t.kind === "MEETING" && !t.doneAt)?.assignee?.name ?? null, onboardingWith: lead.tasks.find((t) => t.kind === "ONBOARDING" && !t.doneAt)?.assignee?.name ?? null }}
               payments={lead.payments.map((p) => ({ id: p.id, amount: p.amount, mode: p.mode, reference: p.reference, paidAt: p.paidAt.toISOString(), by: p.recordedBy?.name ?? null, voidedAt: p.voidedAt?.toISOString() ?? null, voidReason: p.voidReason, verifiedAt: p.verifiedAt?.toISOString() ?? null, verifiedBy: p.verifiedBy?.name ?? null }))} />

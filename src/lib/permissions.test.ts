@@ -1,36 +1,48 @@
 import { describe, it, expect } from "vitest";
-import { can, ROLE_KEYS, ROLES, roleLabel, isRole } from "./permissions";
+import { CAPABILITIES, CAPABILITY_KEYS, DEFAULT_ROLES, DASHBOARDS, defaultRole, roleProblem, roleWarnings, isCapability, SENSITIVE_CAPS } from "./permissions";
 
-describe("permission matrix", () => {
-  it("every role has a label and blurb", () => ROLES.forEach((r) => { expect(r.label).toBeTruthy(); expect(r.blurb).toBeTruthy(); }));
-  it("admin can do everything a manager can", () => {
-    for (const cap of ["manage", "seeAllLeads", "workLeads", "importLeads", "seePayments", "verifyPayments", "seeReports", "seeTeam"] as const) expect(can("ADMIN", cap)).toBe(true);
+const caps = (key: string) => defaultRole(key)!.capabilities as readonly string[];
+
+describe("capability catalog", () => {
+  it("every capability has a label, description and group", () => CAPABILITIES.forEach((c) => { expect(c.label).toBeTruthy(); expect(c.desc).toBeTruthy(); expect(c.group).toBeTruthy(); }));
+  it("keys are unique", () => expect(new Set(CAPABILITY_KEYS).size).toBe(CAPABILITY_KEYS.length));
+  it("knows what is sensitive", () => { expect(SENSITIVE_CAPS).toContain("seePayments"); expect(SENSITIVE_CAPS).toContain("admin"); expect(SENSITIVE_CAPS).not.toContain("callQueue"); });
+  it("rejects unknown capabilities", () => { expect(isCapability("workLeads")).toBe(true); expect(isCapability("hack")).toBe(false); });
+});
+
+describe("default roles", () => {
+  it("ships six roles, each with a valid dashboard", () => {
+    expect(DEFAULT_ROLES).toHaveLength(6);
+    DEFAULT_ROLES.forEach((r) => expect(DASHBOARDS.map((d) => d.key)).toContain(r.dashboard));
   });
-  it("only admins are admins", () => ROLE_KEYS.filter((r) => can(r, "admin")).forEach((r) => expect(r).toBe("ADMIN")));
+  it("every default role is internally valid", () => DEFAULT_ROLES.forEach((r) => expect(roleProblem(r)).toBeNull()));
+  it("only Admin can administer", () => DEFAULT_ROLES.forEach((r) => expect(caps(r.key).includes("admin")).toBe(r.key === "ADMIN")));
+  it("admin has every capability except frontline calling", () => expect(caps("ADMIN")).toEqual(CAPABILITY_KEYS.filter((c) => c !== "callQueue" && c !== "receiveLeads")));
 
   it("reps and onboarding work their leads but can't import, see payments or reports", () => {
-    for (const r of ["REP", "ONBOARDING"]) {
-      expect(can(r, "workLeads")).toBe(true);
-      expect(can(r, "seeAllLeads")).toBe(false);
-      expect(can(r, "importLeads")).toBe(false);
-      expect(can(r, "seePayments")).toBe(false);
-      expect(can(r, "seeReports")).toBe(false);
-      expect(can(r, "manage")).toBe(false);
-    }
+    for (const r of ["REP", "ONBOARDING"]) for (const c of ["importLeads", "seePayments", "seeReports", "manage", "seeAllLeads"]) expect(caps(r)).not.toContain(c);
+    expect(caps("REP")).toContain("workLeads"); expect(caps("ONBOARDING")).toContain("workLeads");
   });
-  it("lead managers distribute leads but never work them or see money", () => {
-    expect(can("LEAD_OPS", "importLeads")).toBe(true);
-    expect(can("LEAD_OPS", "assignLeads")).toBe(true);
-    expect(can("LEAD_OPS", "seeAllLeads")).toBe(true);
-    expect(can("LEAD_OPS", "workLeads")).toBe(false);
-    expect(can("LEAD_OPS", "ownLeads")).toBe(false);
-    expect(can("LEAD_OPS", "seePayments")).toBe(false);
+  it("the lead manager distributes leads but never works them or sees money", () => {
+    for (const c of ["importLeads", "assignLeads", "seeAllLeads"]) expect(caps("LEAD_OPS")).toContain(c);
+    for (const c of ["workLeads", "ownLeads", "seePayments", "recordPayments"]) expect(caps("LEAD_OPS")).not.toContain(c);
   });
-  it("finance sees and verifies payments only", () => {
-    expect(can("FINANCE", "seePayments")).toBe(true);
-    expect(can("FINANCE", "verifyPayments")).toBe(true);
-    for (const cap of ["workLeads", "seeAllLeads", "importLeads", "assignLeads", "seeReports", "manage", "callQueue"] as const) expect(can("FINANCE", cap)).toBe(false);
-  });
-  it("only roles that can work leads can own them", () => ROLE_KEYS.forEach((r) => expect(can(r, "ownLeads")).toBe(can(r, "workLeads"))));
-  it("unknown roles can do nothing", () => { expect(can("HACKER", "workLeads")).toBe(false); expect(isRole("HACKER")).toBe(false); expect(roleLabel("HACKER")).toBe("HACKER"); });
+  it("finance sees and verifies payments only", () => expect(caps("FINANCE")).toEqual(["seePayments", "verifyPayments"]));
+  it("only reps receive distributed leads by default", () => DEFAULT_ROLES.forEach((r) => expect(caps(r.key).includes("receiveLeads")).toBe(r.key === "REP")));
+});
+
+describe("role validation", () => {
+  const ok = { name: "Team Lead", dashboard: "MANAGER", capabilities: ["viewLeads", "seeAllLeads", "manage"] };
+  it("accepts a sensible role", () => expect(roleProblem(ok)).toBeNull());
+  it("needs a name", () => expect(roleProblem({ ...ok, name: "  " })).toMatch(/name/));
+  it("needs a real dashboard", () => expect(roleProblem({ ...ok, dashboard: "NOPE" })).toMatch(/dashboard/));
+  it("rejects unknown permissions", () => expect(roleProblem({ ...ok, capabilities: ["viewLeads", "godMode"] })).toMatch(/Unknown/));
+  it("the Admin dashboard requires the admin permission", () => expect(roleProblem({ ...ok, dashboard: "ADMIN" })).toMatch(/Administer/));
+  it("the Collections dashboard requires a payments permission", () => { expect(roleProblem({ ...ok, dashboard: "FINANCE" })).toMatch(/payments/); expect(roleProblem({ ...ok, dashboard: "FINANCE", capabilities: ["seePayments"] })).toBeNull(); });
+});
+
+describe("role warnings", () => {
+  it("flags a Leads list that would be empty", () => expect(roleWarnings(["viewLeads"])).toHaveLength(1));
+  it("flags a call queue with no way to log calls", () => expect(roleWarnings(["callQueue"]).join()).toMatch(/Work leads/));
+  it("no warnings for a coherent role", () => expect(roleWarnings(["viewLeads", "workLeads", "ownLeads", "receiveLeads", "callQueue", "recordPayments"])).toEqual([]));
 });

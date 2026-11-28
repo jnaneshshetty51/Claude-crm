@@ -6,10 +6,10 @@ import { Icon } from "./Icon";
 import { MODULES } from "@/modules/registry";
 import { logout } from "@/lib/auth-actions";
 import { initials } from "@/lib/format";
-import { can, roleLabel } from "@/lib/permissions";
+import type { Capability } from "@/lib/permissions";
 import { ReminderWatcher } from "./ReminderWatcher";
 
-export function Shell({ user, orgName, unread, children }: { user: { name: string; role: string }; orgName: string; unread: number; children: React.ReactNode }) {
+export function Shell({ user, orgName, unread, children }: { user: { name: string; roleName: string; caps: Capability[] }; orgName: string; unread: number; children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
@@ -34,7 +34,7 @@ export function Shell({ user, orgName, unread, children }: { user: { name: strin
         </div>
         <nav aria-label={`${active.label} navigation`}>
           {active.nav
-            .filter((n) => !n.cap || can(user.role, n.cap))
+            .filter((n) => !n.cap || user.caps.includes(n.cap))
             .map((n) => (
               <Link key={n.href} href={n.href} className="nav-item" aria-current={isActive(n.href) ? "page" : undefined}>
                 <Icon name={n.icon} /> {n.label}
@@ -56,7 +56,7 @@ export function Shell({ user, orgName, unread, children }: { user: { name: strin
         )}
         <div className="side-foot">
           <span className="avatar">{initials(user.name)}</span>
-          <div className="who ellip"><Link href="/account" style={{ display: "block" }}><b>{user.name}</b></Link><span className="muted" style={{ fontSize: 12 }}>{roleLabel(user.role)}</span></div>
+          <div className="who ellip"><Link href="/account" style={{ display: "block" }}><b>{user.name}</b></Link><span className="muted" style={{ fontSize: 12 }}>{user.roleName}</span></div>
           <form action={logout}>
             <button className="btn btn-icon btn-sm" aria-label="Sign out" title="Sign out"><Icon name="logout" size={15} /></button>
           </form>

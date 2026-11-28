@@ -7,6 +7,7 @@ import { notify } from "@/lib/notify";
 import { requireUser, isManager, userCan } from "@/lib/auth";
 import { BULK_SAFE_STAGES, OPEN_STAGES, PIPELINE, STAGE_KEYS } from "./constants";
 import { balancedDeal } from "./logic";
+import { rolesWith } from "@/lib/roles";
 import { leadWhere, type LeadFilters } from "./queries";
 import { fail, refresh, type Result } from "./server";
 
@@ -86,7 +87,7 @@ export type DistributionPlan = { pool: number; assignment: { id: string; name: s
 export async function distributeUnassigned(repIds: string[], commit: boolean): Promise<Result<{ plan: DistributionPlan }>> {
   const user = await requireUser();
   if (!userCan(user, "assignLeads")) return fail("Your role can’t assign leads");
-  const people = await db.user.findMany({ where: { id: { in: repIds }, active: true, role: { in: ["REP", "ONBOARDING", "MANAGER"] } }, select: { id: true, name: true } });
+  const people = await db.user.findMany({ where: { id: { in: repIds }, active: true, role: { in: await rolesWith("receiveLeads") } }, select: { id: true, name: true } });
   if (!people.length) return fail("Choose who should receive the leads");
   const pool = await db.lead.findMany({ where: { archivedAt: null, ownerId: null, stage: { in: OPEN_STAGES } }, orderBy: { createdAt: "asc" }, take: MAX_BULK, select: { id: true } });
   const waiting = await db.lead.groupBy({ by: ["ownerId"], where: { archivedAt: null, ownerId: { in: people.map((p) => p.id) }, stage: "NEW", lastContactAt: null }, _count: true });

@@ -23,7 +23,7 @@ const schema = z.object({
 
 export async function saveSettings(_: unknown, fd: FormData): Promise<Result> {
   const u = await requireUser();
-  if (u.role !== "ADMIN") return fail("Only admins can change settings");
+  if (!u.caps.includes("admin")) return fail("Only admins can change settings");
   const p = schema.safeParse(Object.fromEntries(fd));
   if (!p.success) return fail(p.error.issues[0].message);
   await db.setting.upsert({ where: { key: "org" }, update: { value: p.data }, create: { key: "org", value: p.data } });

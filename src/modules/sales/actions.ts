@@ -94,6 +94,7 @@ export async function updateLead(_: unknown, fd: FormData): Promise<Result> {
 export async function changeStage(id: string, stage: string, details?: RawDetails): Promise<Result> {
   const user = await requireUser();
   if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
+  if (stage === "WON" && !userCan(user, "recordPayments")) return fail("Your role can’t record payments, so it can’t mark a lead as Paid.");
   const lead = await loadLead(user, id);
   if (!lead) return fail("Lead not found");
   if (lead.stage === stage && !details?.meetingAt && !details?.onboardingAt) return { ok: true };
@@ -129,6 +130,7 @@ export async function logCall(_: unknown, fd: FormData): Promise<Result> {
   const parsed = callSchema.safeParse(Object.fromEntries(fd));
   if (!parsed.success) return fail("Choose a call outcome");
   const d = parsed.data;
+  if (d.stage === "WON" && !userCan(user, "recordPayments")) return fail("Your role can’t record payments, so it can’t mark a lead as Paid.");
   const lead = await loadLead(user, d.leadId);
   if (!lead) return fail("Lead not found");
 
@@ -243,7 +245,7 @@ export async function logSession(_: unknown, fd: FormData): Promise<Result> {
 /** Records money received. From any open stage this closes the deal as Paid; on a Paid lead it adds another instalment. */
 export async function recordPayment(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
-  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
+  if (!userCan(user, "recordPayments")) return fail(NOT_ALLOWED);
   const lead = await loadLead(user, String(fd.get("leadId") ?? ""));
   if (!lead) return fail("Lead not found");
   if (lead.stage === "LOST") return fail("Reopen this lead before recording a payment");

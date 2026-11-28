@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import type { Lead, Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { notify } from "@/lib/notify";
+import { rolesWith } from "@/lib/roles";
 import { addDays, zonedToUtc } from "@/lib/tz";
 import { isManager, userCan, type SessionUser } from "@/lib/auth";
 import { PAYMENT_MODES, stageMeta } from "./constants";
@@ -19,15 +20,18 @@ export const NOT_ALLOWED = "Your role can’t do this.";
 
 /**
  * Can this person open this lead?
- *  - Admin, Manager, Lead Manager: every lead.
- *  - Rep, Onboarding: leads they own, or where they've been given the meeting / onboarding call.
- *  - Finance: only leads that have a payment (read-only context for verifying it).
+ *  - "See every lead": all of them.
+ *  - "Work leads": leads they own, or where they've been given the meeting / onboarding call.
+ *  - Payment permissions only: just the leads that have a payment (read-only).
  */
 export async function canSeeLead(user: SessionUser, lead: { id: string; ownerId: string | null }) {
   if (userCan(user, "seeAllLeads")) return true;
-  if (lead.ownerId === user.id) return true;
-  if (user.role === "FINANCE") return !!(await db.payment.findFirst({ where: { leadId: lead.id, voidedAt: null }, select: { id: true } }));
-  return !!(await db.task.findFirst({ where: { leadId: lead.id, assigneeId: user.id, kind: { in: ["MEETING", "ONBOARDING"] } }, select: { id: true } }));
+  if (userCan(user, "workLeads")) {
+    if (lead.ownerId === user.id) return true;
+    return !!(await db.task.findFirst({ where: { leadId: lead.id, assigneeId: user.id, kind: { in: ["MEETING", "ONBOARDING"] } }, select: { id: true } }));
+  }
+  if (userCan(user, "seePayments") || userCan(user, "verifyPayments")) return !!(await db.payment.findFirst({ where: { leadId: lead.id, voidedAt: null }, select: { id: true } }));
+  return false;
 }
 
 /** Loads a lead the user is allowed to open (archived leads only for managers). Mutating actions also check their capability. */
@@ -52,7 +56,7 @@ export type RawDetails = { lostReason?: string; meetingAt?: string; onboardingAt
 /** Only active people who can work leads may be given a meeting / onboarding call. */
 export async function validAssignee(id?: string) {
   if (!id) return undefined;
-  const u = await db.user.findFirst({ where: { id, active: true, role: { in: ["ADMIN", "MANAGER", "REP", "ONBOARDING"] } }, select: { id: true } });
+  const u = await db.user.findFirst({ where: { id, active: true, role: { in: await rolesWith("ownLeads") } }, select: { id: true } });
   return u?.id;
 }
 
@@ -134,7 +138,7 @@ export function buildStageChange(user: SessionUser, lead: Lead, stage: string, r
         await notify(assignee, { type: "SESSION", title: `${onboardingAt ? "Onboarding call" : "Meeting"} assigned to you`, body: `${lead.name} · ${(onboardingAt ?? meetingAt)!.toISOString()}`, href: `/sales/leads/${lead.id}` });
       }
       if (pay && typeof pay === "object") {
-        const managers = await db.user.findMany({ where: { active: true, role: { in: ["MANAGER", "ADMIN"] }, id: { not: user.id } }, select: { id: true } });
+        const managers = await db.user.findMany({ where: { active: true, role: { in: await rolesWith("manage") }, id: { not: user.id } }, select: { id: true } });
         await Promise.all(managers.map((m) => notify(m.id, { type: "PAID", title: `${lead.name} paid ₹${pay.amount.toLocaleString("en-IN")}`, body: `Recorded by ${user.name}`, href: `/sales/leads/${lead.id}` })));
       }
     },
