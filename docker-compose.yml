@@ -1,8 +1,21 @@
-# Production-style stack: Postgres + web app + WhatsApp worker.
-#   cp .env.example .env   (set SESSION_SECRET and POSTGRES_PASSWORD)
+# Production stack: Caddy (HTTPS) → web app → Postgres, plus the WhatsApp worker. Only ports 80/443 are exposed.
+#   cp .env.example .env     (fill it in — see docs/DEPLOY.md)
 #   docker compose up -d --build
-#   docker compose exec app npm run admin:create -- "Your Name" you@company.com "temp-password-123"
+#   docker compose exec app npm run admin:create -- "Your Name" you@company.com "a-strong-temporary-password" "+919876543210"
 services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env (e.g. crm.yourcompany.com)}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+
   db:
     image: postgres:16
     restart: unless-stopped
@@ -12,6 +25,7 @@ services:
       POSTGRES_DB: crm
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U crm"], interval: 5s, timeout: 5s, retries: 10 }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
   app:
     build:
@@ -21,18 +35,21 @@ services:
         NEXT_PUBLIC_CURRENCY: ${NEXT_PUBLIC_CURRENCY:-INR}
     restart: unless-stopped
     depends_on: { db: { condition: service_healthy } }
+    expose: ["3000"]
     environment:
+      NODE_ENV: production
       DATABASE_URL: postgresql://crm:${POSTGRES_PASSWORD}@db:5432/crm?schema=public
-      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env (openssl rand -base64 33)}
+      APP_URL: https://${DOMAIN}
+      TRUST_PROXY: "1"
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       SMTP_FROM: ${SMTP_FROM:-}
       WA_DAILY_CAP: ${WA_DAILY_CAP:-200}
-      # Set to 1 only if you serve the app over plain http on a private network (cookies then can't be Secure)
-      INSECURE_COOKIES: ${INSECURE_COOKIES:-0}
-    ports: ["3000:3000"]
+      EMAIL_DAILY_CAP: ${EMAIL_DAILY_CAP:-300}
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
 
   whatsapp:
     build: { context: ., dockerfile: Dockerfile.worker }
@@ -42,7 +59,10 @@ services:
       DATABASE_URL: postgresql://crm:${POSTGRES_PASSWORD}@db:5432/crm?schema=public
       WA_AUTH_DIR: /data/wa-auth
     volumes: [wa-auth:/data/wa-auth]
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
 volumes:
   pgdata:
   wa-auth:
+  caddy_data:
+  caddy_config:

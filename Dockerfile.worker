@@ -9,5 +9,8 @@ COPY worker/whatsapp/package.json worker/whatsapp/package-lock.json ./worker/wha
 RUN cd worker/whatsapp && npm ci --omit=dev
 COPY worker ./worker
 ENV NODE_ENV=production WA_AUTH_DIR=/data/wa-auth
-VOLUME /data
+# linked-device credentials live here: owned by the unprivileged user, never world-readable
+RUN mkdir -p /data/wa-auth && chown -R node:node /data /app && chmod 700 /data/wa-auth
+USER node
+VOLUME /data/wa-auth
 CMD ["npx", "tsx", "worker/whatsapp/index.ts"]

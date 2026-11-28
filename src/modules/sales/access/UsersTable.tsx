@@ -1,4 +1,5 @@
 "use client";
+import { useFormAction } from "@/lib/use-form-action";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/Modal";
@@ -22,7 +23,7 @@ function RoleSelect({ roles, value }: { roles: RoleOption[]; value?: string }) {
 export function AddPerson({ roles }: { roles: RoleOption[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [state, action, pending] = useActionState(createUser, undefined);
+  const [state, action, pending] = useFormAction(createUser);
   const [role, setRole] = useState("");
   useEffect(() => { if (state?.ok) { setOpen(false); router.refresh(); } }, [state, router]);
   const picked = roles.find((r) => r.key === role);
@@ -31,7 +32,7 @@ export function AddPerson({ roles }: { roles: RoleOption[] }) {
       <button className="btn btn-primary" onClick={() => setOpen(true)}><Icon name="plus" size={15} /> Add person</button>
       <Modal open={open} onClose={() => setOpen(false)} title="Add person">
         {open && (
-          <form action={action}>
+          <form onSubmit={action}>
             <div className="form-grid">
               <label className="field full"><span>Full name</span><input className="input" name="name" required autoFocus /></label>
               <label className="field"><span>Email</span><input className="input" type="email" name="email" required /></label>
@@ -53,10 +54,10 @@ export function AddPerson({ roles }: { roles: RoleOption[] }) {
 
 function EditModal({ u, roles, onClose }: { u: AccessUser; roles: RoleOption[]; onClose: () => void }) {
   const router = useRouter();
-  const [state, action, pending] = useActionState(updateUser, undefined);
+  const [state, action, pending] = useFormAction(updateUser);
   useEffect(() => { if (state?.ok) { onClose(); router.refresh(); } }, [state, router, onClose]);
   return (
-    <form action={action}>
+    <form onSubmit={action}>
       <input type="hidden" name="id" value={u.id} />
       <div className="form-grid">
         <label className="field full"><span>Full name</span><input className="input" name="name" defaultValue={u.name} required /></label>

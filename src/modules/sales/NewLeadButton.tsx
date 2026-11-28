@@ -1,4 +1,5 @@
 "use client";
+import { useFormAction } from "@/lib/use-form-action";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/Modal";
@@ -23,13 +24,13 @@ export function NewLeadButton({ users, canAssign, meId }: { users: { id: string;
 function LeadForm({ users, canAssign, meId, onDone }: { users: { id: string; name: string }[]; canAssign: boolean; meId: string; onDone: () => void }) {
   const router = useRouter();
   const org = useOrg();
-  const [state, action, pending] = useActionState(createLead, undefined);
+  const [state, action, pending] = useFormAction(createLead);
   const dup = state && !state.ok && state.error.includes("duplicate");
   useEffect(() => {
     if (state?.ok) { onDone(); router.push(`/sales/leads/${state.id}`); }
   }, [state, onDone, router]);
   return (
-    <form action={action}>
+    <form onSubmit={action}>
       <div className="form-grid">
         <label className="field full"><span>Name *</span><input className="input" name="name" required autoFocus maxLength={120} autoComplete="off" /></label>
         <label className="field"><span>Company</span><input className="input" name="company" maxLength={120} autoComplete="off" /></label>

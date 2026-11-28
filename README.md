@@ -41,11 +41,14 @@ Demo logins (after seeding; password `password123`): `admin@`, `manager@`, `lead
 
 WhatsApp locally without a phone: `WHATSAPP_FAKE=1 npm run worker` simulates pairing, sending and replies.
 
-## Deploy
+## Deploy (production)
+Full guide: **[docs/DEPLOY.md](docs/DEPLOY.md)** · security overview: **[docs/SECURITY.md](docs/SECURITY.md)** · after deploying run `node scripts/smoke.mjs https://your-domain`.
+
+Quick version:
 
 ```bash
-cp .env.example .env              # set SESSION_SECRET, POSTGRES_PASSWORD, timezone/currency, SMTP
-docker compose up -d --build      # Postgres + app + WhatsApp worker
+cp .env.example .env              # set DOMAIN, SESSION_SECRET, POSTGRES_PASSWORD, SMTP
+docker compose up -d --build      # HTTPS proxy + app + Postgres + WhatsApp worker
 docker compose exec app npm run admin:create -- "Your Name" you@company.com "temp-password-123" "+919876543210"
 ```
 

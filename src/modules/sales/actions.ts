@@ -51,6 +51,7 @@ export async function createLead(_: unknown, fd: FormData): Promise<Result<{ id:
     if (dup) return fail(`Looks like a duplicate of “${dup.name}”. Submit again to add it anyway.`);
   }
   const ownerId = userCan(user, "assignLeads") ? d.ownerId || (userCan(user, "ownLeads") ? user.id : null) : user.id;
+  if (ownerId && ownerId !== user.id && !(await validAssignee(ownerId))) return fail("That person can’t be given leads.");
   const lead = await db.lead.create({
     data: {
       ...d, email: d.email?.toLowerCase(), phone, ownerId, assignedAt: new Date(),
@@ -75,6 +76,7 @@ export async function updateLead(_: unknown, fd: FormData): Promise<Result> {
   const phone = d.phone ? normalizePhone(d.phone, org.defaultCountryCode) : null;
   if (d.phone && !phone) return fail("That phone number doesn’t look right");
   const ownerId = userCan(user, "assignLeads") ? d.ownerId ?? null : lead.ownerId;
+  if (ownerId && ownerId !== lead.ownerId && !(await validAssignee(ownerId))) return fail("That person can’t be given leads.");
   await db.lead.update({
     where: { id },
     data: {

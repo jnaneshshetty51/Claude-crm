@@ -1,12 +1,13 @@
 "use client";
+import { useFormAction } from "@/lib/use-form-action";
 import { useActionState } from "react";
 import { saveSettings } from "./settings-actions";
 import type { OrgSettings } from "@/lib/settings";
 
 export function SettingsForm({ s }: { s: OrgSettings }) {
-  const [state, action, pending] = useActionState(saveSettings, undefined);
+  const [state, action, pending] = useFormAction(saveSettings);
   return (
-    <form action={action} className="card card-pad" style={{ display: "grid", gap: 18 }}>
+    <form onSubmit={action} className="card card-pad" style={{ display: "grid", gap: 18 }}>
       <div className="form-grid">
         <label className="field"><span>Organisation name</span><input className="input" name="orgName" defaultValue={s.orgName} required maxLength={60} /></label>
         <label className="field"><span>Default country code</span><input className="input" name="defaultCountryCode" defaultValue={s.defaultCountryCode} placeholder="91" inputMode="numeric" />

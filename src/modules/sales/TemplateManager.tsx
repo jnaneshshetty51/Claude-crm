@@ -1,4 +1,5 @@
 "use client";
+import { useFormAction } from "@/lib/use-form-action";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/Modal";
@@ -12,7 +13,7 @@ export function TemplateManager({ templates, canEdit }: { templates: Tpl[]; canE
   const router = useRouter();
   const [edit, setEdit] = useState<Tpl | "new" | null>(null);
   const [channel, setChannel] = useState("WHATSAPP");
-  const [state, action, pending] = useActionState(saveTemplate, undefined);
+  const [state, action, pending] = useFormAction(saveTemplate);
   const [, start] = useTransition();
   useEffect(() => { if (state?.ok) { setEdit(null); router.refresh(); } }, [state, router]);
   useEffect(() => { if (edit && edit !== "new") setChannel(edit.channel); if (edit === "new") setChannel("WHATSAPP"); }, [edit]);
@@ -40,7 +41,7 @@ export function TemplateManager({ templates, canEdit }: { templates: Tpl[]; canE
       <p className="faint" style={{ fontSize: 12 }}>Merge fields: {FIELDS.map((f) => <code key={f} style={{ marginRight: 6 }}>{`{{${f}}}`}</code>)}</p>
       <Modal open={!!edit} onClose={() => setEdit(null)} title={edit === "new" ? "New template" : "Edit template"}>
         {edit && (
-          <form action={action}>
+          <form onSubmit={action}>
             {edit !== "new" && <input type="hidden" name="id" value={edit.id} />}
             <div className="form-grid">
               <label className="field"><span>Channel</span><select className="select" name="channel" value={channel} onChange={(e) => setChannel(e.target.value)} disabled={edit !== "new"}><option value="WHATSAPP">WhatsApp</option><option value="EMAIL">Email</option></select>

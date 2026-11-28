@@ -10,6 +10,7 @@ import { getSettings } from "@/lib/settings";
 import { normalizePhone } from "@/lib/phone";
 import { passwordProblem, requireUser, type SessionUser } from "@/lib/auth";
 import { getRoleMap } from "@/lib/roles";
+import { revokeAllSessions } from "@/lib/sessions";
 import { CAPABILITY_KEYS, defaultRole, roleProblem, type Capability, type DashboardKey } from "@/lib/permissions";
 import { fail, type Result } from "./server";
 
@@ -50,7 +51,7 @@ export async function createUser(_: unknown, fd: FormData): Promise<Result> {
   if (!p.success) return fail(p.error.issues[0].message);
   const roles = await getRoleMap();
   if (!roles.has(p.data.role)) return fail("That role doesn’t exist");
-  const problem = passwordProblem(p.data.password);
+  const problem = passwordProblem(p.data.password, { name: p.data.name, email: p.data.email });
   if (problem) return fail(problem);
   if (await db.user.findUnique({ where: { email: p.data.email } })) return fail("That email is already in use");
   const ph = await cleanPhone(p.data.phone);
@@ -99,6 +100,7 @@ export async function setUserActive(id: string, active: boolean): Promise<Result
     return fail("This is the only administrator. Make someone else an administrator first.");
   }
   await db.user.update({ where: { id }, data: { active, ...(active ? {} : { tokenVersion: { increment: 1 } }) } });
+  if (!active) await revokeAllSessions(id);
   await audit(me, active ? "access.reactivated" : "access.deactivated", "user", id, { name: target.name });
   done();
   return { ok: true };
@@ -110,6 +112,7 @@ export async function signOutEverywhere(id: string): Promise<Result> {
   if (!me) return fail(NOT_ADMIN);
   if (id === me.id) return fail("To end your own sessions, change your password from My account.");
   await db.user.update({ where: { id }, data: { tokenVersion: { increment: 1 } } });
+  await revokeAllSessions(id);
   await audit(me, "access.signed_out", "user", id);
   done();
   return { ok: true };
@@ -119,9 +122,12 @@ export async function signOutEverywhere(id: string): Promise<Result> {
 export async function resetPassword(id: string, temp: string): Promise<Result> {
   const me = await admin();
   if (!me) return fail(NOT_ADMIN);
-  const problem = passwordProblem(temp);
+  const target = await db.user.findUnique({ where: { id }, select: { name: true, email: true } });
+  if (!target) return fail("Person not found");
+  const problem = passwordProblem(temp, target);
   if (problem) return fail(problem);
   await db.user.update({ where: { id }, data: { passwordHash: await bcrypt.hash(temp, 11), mustChangePassword: true, tokenVersion: { increment: 1 } } });
+  await revokeAllSessions(id);
   await audit(me, "user.password_reset", "user", id);
   return { ok: true };
 }

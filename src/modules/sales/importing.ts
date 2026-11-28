@@ -99,10 +99,10 @@ export function buildLeads(headers: string[], rows: string[][], mapping: FieldKe
     if (email) seenEmail.add(email);
 
     const value = Math.round(Number(get("value").replace(/[^\d.]/g, "")) || 0);
-    const extra: Record<string, string> = {};
+    const extra: Record<string, string> = Object.create(null);
     const alt = get("phone2");
     if (alt && normalizePhone(alt, opts.defaultCc) !== phone) extra["Alternate phone"] = alt;
-    if (opts.keepExtra) mapping.forEach((f, c) => { if (f === "extra" && (r[c] ?? "").trim()) extra[headers[c]] = r[c].trim().slice(0, 500); });
+    if (opts.keepExtra) mapping.forEach((f, c) => { const h = headers[c]; if (f === "extra" && (r[c] ?? "").trim() && !["__proto__", "constructor", "prototype"].includes(h)) extra[h.slice(0, 80)] = r[c].trim().slice(0, 500); });
 
     leads.push({
       row, name, company: company?.slice(0, 120), email, phone, city: get("city").slice(0, 80) || undefined,

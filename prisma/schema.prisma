@@ -30,6 +30,7 @@ model User {
   payments           Payment[]       @relation("PaymentRecorder")
   verifiedPayments   Payment[]       @relation("PaymentVerifier")
   targets            Target[]
+  sessions           Session[]
 }
 
 /// A named bundle of permissions plus a dashboard layout. Edited by admins; every person has exactly one.
@@ -240,6 +241,32 @@ model WaOutbox {
   sentAt    DateTime?
 
   @@index([status, createdAt])
+}
+
+/// One row per signed-in browser. The cookie carries the id; deleting/revoking the row signs that browser out for real.
+model Session {
+  id         String    @id // random, 192 bits
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  ip         String?
+  userAgent  String?
+  revokedAt  DateTime?
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+}
+
+/// Sign-in attempts, used for throttling (survives restarts, works across instances).
+model LoginAttempt {
+  id      String   @id @default(cuid())
+  key     String // "e:<email>", "i:<ip>" or "pw:<userId>"
+  success Boolean
+  at      DateTime @default(now())
+
+  @@index([key, at])
 }
 
 model Setting {

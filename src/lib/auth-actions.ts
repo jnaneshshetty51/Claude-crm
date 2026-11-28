@@ -1,71 +1,69 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import bcrypt from "bcryptjs";
 import { db } from "./db";
 import { audit } from "./audit";
 import { passwordProblem, requireSignedIn } from "./auth";
-import { SESSION_COOKIE, sessionCookieOptions, signSession } from "./session";
+import { LIMITS, clientIp, endCurrentSession, recordAttempt, revokeAllSessions, startSession, throttled } from "./sessions";
 
-// In-memory throttle (fine for a single app instance; use Redis if you ever scale out).
-const attempts = new Map<string, { n: number; reset: number }>();
-const MAX = 8, WINDOW = 10 * 60_000;
-
-function throttled(key: string) {
-  const now = Date.now();
-  const a = attempts.get(key);
-  if (!a || a.reset < now) { attempts.set(key, { n: 1, reset: now + WINDOW }); return false; }
-  a.n++;
-  return a.n > MAX;
-}
-
-// Pre-hashed dummy so unknown emails cost the same time as wrong passwords.
-const DUMMY = bcrypt.hashSync("not-a-real-password", 10);
+const COST = 11;
+// Hashed once at startup so an unknown email costs the same time as a wrong password (no account enumeration by timing).
+const DUMMY = bcrypt.hashSync("not-a-real-password", COST);
 
 export async function login(_: unknown, fd: FormData): Promise<{ error: string; email: string } | undefined> {
-  const email = String(fd.get("email") ?? "").trim().toLowerCase();
-  const password = String(fd.get("password") ?? "");
+  const email = String(fd.get("email") ?? "").trim().toLowerCase().slice(0, 200);
+  const password = String(fd.get("password") ?? "").slice(0, 200);
   if (!email || !password) return { error: "Enter your email and password.", email };
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  if (throttled(`${ip}|${email}`)) return { error: "Too many attempts. Try again in a few minutes.", email };
+
+  const ip = clientIp(await headers());
+  const keys = [`e:${email}`, ...(ip ? [`i:${ip}`] : [])];
+  if (await throttled([{ key: `e:${email}`, max: LIMITS.email }, ...(ip ? [{ key: `i:${ip}`, max: LIMITS.ip }] : [])])) {
+    return { error: "Too many attempts. Wait 15 minutes and try again.", email };
+  }
 
   const user = await db.user.findUnique({ where: { email } });
   const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY);
   if (!user || !user.active || !ok) {
+    await recordAttempt(keys, false);
     await audit(user ? { id: user.id, name: user.name } : null, "auth.login_failed", "user", user?.id, { email, ip });
     return { error: "Incorrect email or password.", email };
   }
 
-  attempts.delete(`${ip}|${email}`);
+  await recordAttempt(keys, true);
   await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
-  (await cookies()).set(SESSION_COOKIE, await signSession(user.id, user.tokenVersion), sessionCookieOptions);
+  await startSession(user);
   redirect(user.mustChangePassword ? "/change-password" : "/sales");
 }
 
 export async function logout() {
-  (await cookies()).delete(SESSION_COOKIE);
+  await endCurrentSession();
   redirect("/login");
 }
 
 /** Used both for voluntary changes and the forced change after an admin reset. */
 export async function changePassword(_: unknown, fd: FormData): Promise<{ error: string } | { ok: true } | undefined> {
   const me = await requireSignedIn();
-  const current = String(fd.get("current") ?? "");
-  const next = String(fd.get("next") ?? "");
-  const confirm = String(fd.get("confirm") ?? "");
+  const current = String(fd.get("current") ?? "").slice(0, 200);
+  const next = String(fd.get("next") ?? "").slice(0, 200);
+  const confirm = String(fd.get("confirm") ?? "").slice(0, 200);
+  if (await throttled([{ key: `pw:${me.id}`, max: LIMITS.password }])) return { error: "Too many attempts. Wait 15 minutes and try again." };
   const u = await db.user.findUnique({ where: { id: me.id } });
-  if (!u || !(await bcrypt.compare(current, u.passwordHash))) return { error: "Your current password is incorrect." };
+  if (!u || !(await bcrypt.compare(current, u.passwordHash))) {
+    await recordAttempt([`pw:${me.id}`], false);
+    return { error: "Your current password is incorrect." };
+  }
   if (next !== confirm) return { error: "The new passwords don’t match." };
-  const problem = passwordProblem(next);
+  const problem = passwordProblem(next, { name: u.name, email: u.email });
   if (problem) return { error: problem };
   if (await bcrypt.compare(next, u.passwordHash)) return { error: "Choose a password you haven’t used just now." };
   const updated = await db.user.update({
     where: { id: u.id },
-    data: { passwordHash: await bcrypt.hash(next, 11), mustChangePassword: false, tokenVersion: { increment: 1 } },
+    data: { passwordHash: await bcrypt.hash(next, COST), mustChangePassword: false, tokenVersion: { increment: 1 } },
   });
+  await revokeAllSessions(u.id); // every device, including this one…
   await audit({ id: u.id, name: u.name }, "auth.password_changed", "user", u.id);
-  // every other device is signed out; keep this one signed in
-  (await cookies()).set(SESSION_COOKIE, await signSession(updated.id, updated.tokenVersion), sessionCookieOptions);
+  await startSession(updated); // …then keep this one signed in with a fresh session
   redirect("/sales");
 }

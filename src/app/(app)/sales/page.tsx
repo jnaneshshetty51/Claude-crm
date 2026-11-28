@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { requireUser, isManager, sessionUserFromRow, userCan, type SessionUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { audit } from "@/lib/audit";
 import { getRoleMap } from "@/lib/roles";
 import { listUsers } from "@/modules/sales/queries";
 import { ViewAs } from "@/modules/sales/ViewAs";
@@ -29,7 +30,7 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
     others = all.filter((p) => viewable(p.role)).map((p) => ({ ...p, role: roles.get(p.role)?.name ?? p.role }));
     if (sp.as && sp.as !== viewer.id) {
       const t = await db.user.findFirst({ where: { id: sp.as, active: true } });
-      if (t && viewable(t.role)) { subject = await sessionUserFromRow({ ...t, mustChangePassword: false }); viewingAs = true; }
+      if (t && viewable(t.role)) { subject = await sessionUserFromRow({ ...t, mustChangePassword: false }); viewingAs = true; await audit(viewer, "dashboard.viewed_as", "user", t.id, { name: t.name }); }
     }
   }
   const users = await listUsers();

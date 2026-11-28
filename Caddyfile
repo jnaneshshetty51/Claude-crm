@@ -1,0 +1,21 @@
+# Automatic HTTPS (Let's Encrypt) for {$DOMAIN}. Caddy adds the real client IP as the LAST X-Forwarded-For entry,
+# which is the one the app trusts (TRUST_PROXY=1) for per-IP sign-in throttling.
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	header {
+		-Server
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	reverse_proxy app:3000 {
+		header_up X-Forwarded-For {remote_host}
+		health_uri /api/health
+		health_interval 30s
+	}
+	log {
+		output stdout
+		format json
+	}
+}

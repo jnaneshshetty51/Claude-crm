@@ -28,8 +28,8 @@ async function resolve(user: Awaited<ReturnType<typeof requireUser>>, t: Target)
 export async function bulkAssign(t: Target, ownerId: string): Promise<Result<{ count: number }>> {
   const user = await requireUser();
   if (!userCan(user, "assignLeads")) return fail("Your role can’t assign leads");
-  const owner = ownerId ? await db.user.findFirst({ where: { id: ownerId, active: true } }) : null;
-  if (ownerId && !owner) return fail("That person isn’t available");
+  const owner = ownerId ? await db.user.findFirst({ where: { id: ownerId, active: true, role: { in: await rolesWith("ownLeads") } } }) : null;
+  if (ownerId && !owner) return fail("That person can’t be given leads");
   const leads = await resolve(user, t);
   if (!leads.length) return fail("No leads selected");
   const ids = leads.map((l) => l.id);

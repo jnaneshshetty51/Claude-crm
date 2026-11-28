@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+export const dynamic = "force-dynamic"; // pages are per-request so Next can stamp the CSP nonce on its scripts
+
 export const metadata: Metadata = {
   title: { default: "Atlas CRM", template: "%s · Atlas CRM" },
   description: "A modular CRM. Sales module: leads, calls and pipeline.",

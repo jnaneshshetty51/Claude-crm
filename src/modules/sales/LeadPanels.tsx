@@ -1,4 +1,5 @@
 "use client";
+import { useFormAction } from "@/lib/use-form-action";
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/Modal";
@@ -68,7 +69,7 @@ function useResetOnOk<T extends { ok: boolean } | undefined>(state: T) {
 }
 
 function CallForm({ leadId, stage, closed, value }: { leadId: string; stage: string; closed: boolean; value: number }) {
-  const [state, action, pending] = useActionState(logCall, undefined);
+  const [state, action, pending] = useFormAction(logCall);
   const ref = useResetOnOk(state);
   const [outcome, setOutcome] = useState("");
   const [target, setTarget] = useState(stage);
@@ -77,7 +78,7 @@ function CallForm({ leadId, stage, closed, value }: { leadId: string; stage: str
   useEffect(() => { if (state?.ok) { setOutcome(""); setTouched(false); setFollow(false); } }, [state]);
   useEffect(() => { if (!touched) setTarget(outcome ? suggestStage(stage, outcome) : stage); }, [outcome, stage, touched]);
   return (
-    <form action={action} ref={ref}>
+    <form onSubmit={action} ref={ref}>
       <input type="hidden" name="leadId" value={leadId} />
       <div className="form-grid">
         <label className="field"><span>Outcome *</span>
@@ -117,8 +118,8 @@ function SessionForm({ lead }: { lead: PanelLead }) {
   const [kind, setKind] = useState<SessionKind>(defaultKind);
   const [mode, setMode] = useState<"schedule" | "log">(lead.stage === "MEETING" || lead.stage === "ONBOARDING" ? "log" : "schedule");
   const [outcome, setOutcome] = useState("");
-  const [sched, schedAction, schedPending] = useActionState(scheduleSession, undefined);
-  const [logged, logAction, logPending] = useActionState(logSession, undefined);
+  const [sched, schedAction, schedPending] = useFormAction(scheduleSession);
+  const [logged, logAction, logPending] = useFormAction(logSession);
   useEffect(() => { if (sched?.ok || logged?.ok) { setOutcome(""); router.refresh(); } }, [sched, logged, router]);
   const outcomes = SESSION_OUTCOMES[kind];
   const o = outcomes.find((x) => x.key === outcome);
@@ -138,7 +139,7 @@ function SessionForm({ lead }: { lead: PanelLead }) {
       {existing && <p className="muted" style={{ fontSize: 13 }}>{kind === "MEETING" ? "Meeting" : "Onboarding call"} on <b style={{ color: "var(--text)", fontWeight: 500 }}>{dateTime(existing)}</b></p>}
 
       {mode === "schedule" ? (
-        <form action={schedAction} key={`s-${kind}`}>
+        <form onSubmit={schedAction} key={`s-${kind}`}>
           <input type="hidden" name="leadId" value={lead.id} /><input type="hidden" name="kind" value={kind} />
           <label className="field"><span>{existing ? "New date & time" : "Date & time"} *</span>
             <input className="input" type="datetime-local" name="at" required defaultValue={tomorrowAt(kind === "MEETING" ? 11 : 11)} /></label>
@@ -148,7 +149,7 @@ function SessionForm({ lead }: { lead: PanelLead }) {
           <div className="modal-foot"><button className="btn btn-primary" disabled={schedPending}>{schedPending ? "Saving…" : existing ? "Reschedule" : "Schedule"}</button></div>
         </form>
       ) : (
-        <form action={logAction} key={`l-${kind}`}>
+        <form onSubmit={logAction} key={`l-${kind}`}>
           <input type="hidden" name="leadId" value={lead.id} /><input type="hidden" name="kind" value={kind} />
           <div className="form-grid">
             <label className="field full"><span>How did it go? *</span>
@@ -175,10 +176,10 @@ function SessionForm({ lead }: { lead: PanelLead }) {
 }
 
 function NoteForm({ leadId }: { leadId: string }) {
-  const [state, action, pending] = useActionState(addNote, undefined);
+  const [state, action, pending] = useFormAction(addNote);
   const ref = useResetOnOk(state);
   return (
-    <form action={action} ref={ref}>
+    <form onSubmit={action} ref={ref}>
       <input type="hidden" name="leadId" value={leadId} />
       <label className="field"><span className="sr-only">Note</span><textarea className="textarea" name="body" required maxLength={4000} placeholder="Write a note…" /></label>
       {state && !state.ok && <div className="form-error" role="alert" style={{ marginTop: 12 }}>{state.error}</div>}
@@ -188,10 +189,10 @@ function NoteForm({ leadId }: { leadId: string }) {
 }
 
 function TaskForm({ leadId }: { leadId: string }) {
-  const [state, action, pending] = useActionState(createTask, undefined);
+  const [state, action, pending] = useFormAction(createTask);
   const ref = useResetOnOk(state);
   return (
-    <form action={action} ref={ref}>
+    <form onSubmit={action} ref={ref}>
       <input type="hidden" name="leadId" value={leadId} />
       <div className="form-grid">
         <label className="field"><span>What</span><input className="input" name="title" defaultValue="Follow up" maxLength={160} required /></label>
@@ -221,7 +222,7 @@ export function LeadMenu({ lead, users, canManage, canAssign }: { lead: EditLead
   const router = useRouter();
   const org = useOrg();
   const [open, setOpen] = useState(false);
-  const [state, action, pending] = useActionState(updateLead, undefined);
+  const [state, action, pending] = useFormAction(updateLead);
   const [, start] = useTransition();
   useEffect(() => { if (state?.ok) { setOpen(false); router.refresh(); } }, [state, router]);
   return (
@@ -236,7 +237,7 @@ export function LeadMenu({ lead, users, canManage, canAssign }: { lead: EditLead
         }} aria-label="Archive lead" title="Archive lead"><Icon name="trash" size={15} /></button>
       ))}
       <Modal open={open} onClose={() => setOpen(false)} title="Edit lead">
-        <form action={action}>
+        <form onSubmit={action}>
           <input type="hidden" name="id" value={lead.id} />
           <div className="form-grid">
             <label className="field full"><span>Name *</span><input className="input" name="name" defaultValue={lead.name} required maxLength={120} /></label>

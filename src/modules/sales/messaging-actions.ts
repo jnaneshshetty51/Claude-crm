@@ -10,6 +10,7 @@ import { requireUser, isManager, userCan } from "@/lib/auth";
 import { NOT_ALLOWED, fail, loadLead, refresh, type Result } from "./server";
 
 const DAILY_CAP = Number(process.env.WA_DAILY_CAP || 200);
+const EMAIL_DAILY_CAP = Number(process.env.EMAIL_DAILY_CAP || 300);
 
 async function sendableLead(leadId: string) {
   const user = await requireUser();
@@ -29,6 +30,8 @@ export async function sendEmail(_: unknown, fd: FormData): Promise<Result> {
   const { user, lead, error } = await sendableLead(p.data.leadId);
   if (error || !lead) return fail(error ?? "Lead not found");
   if (!lead.email) return fail("This lead has no email address");
+  const sentToday = await db.activity.count({ where: { userId: user.id, type: "EMAIL", outcome: "OUT", createdAt: { gte: new Date(Date.now() - 24 * 3_600_000) } } });
+  if (sentToday >= EMAIL_DAILY_CAP) return fail(`Daily email limit reached (${EMAIL_DAILY_CAP}). This protects your sending reputation.`);
   if (!emailConfigured()) return fail("Email sending isn’t set up yet. Use “Open in mail app”, or ask an admin to configure SMTP.");
   try {
     const sent = await sendMail({ to: lead.email, subject: p.data.subject, text: p.data.body, replyTo: user.email, fromName: user.name });
@@ -90,6 +93,7 @@ export async function setDoNotContact(leadId: string, value: boolean): Promise<R
 // ---------- WhatsApp linking ----------
 export async function requestWhatsAppLink(): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   await db.waSession.upsert({ where: { userId: user.id }, update: { wantLink: true, wantLogout: false, error: null, qr: null, status: "PAIRING" }, create: { userId: user.id, wantLink: true, status: "PAIRING" } });
   revalidatePath("/sales/whatsapp");
   return { ok: true };
@@ -97,6 +101,7 @@ export async function requestWhatsAppLink(): Promise<Result> {
 
 export async function requestWhatsAppUnlink(): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   await db.waSession.updateMany({ where: { userId: user.id }, data: { wantLink: false, wantLogout: true } });
   await audit(user, "whatsapp.unlink_requested", "user", user.id);
   revalidatePath("/sales/whatsapp");

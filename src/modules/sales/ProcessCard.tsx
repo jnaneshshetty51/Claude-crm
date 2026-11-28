@@ -1,4 +1,5 @@
 "use client";
+import { useFormAction } from "@/lib/use-form-action";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "@/components/Modal";
@@ -36,7 +37,7 @@ export function ProcessCard({ lead, payments, canVoid, canPay: mayPay, canVerify
   const total = live.reduce((s, p) => s + p.amount, 0);
   const [payOpen, setPayOpen] = useState(false);
   const [voiding, setVoiding] = useState<ProcessPayment | null>(null);
-  const [pay, payAction, payPending] = useActionState(recordPayment, undefined);
+  const [pay, payAction, payPending] = useFormAction(recordPayment);
   const [vErr, setVErr] = useState<string | null>(null);
   const [vPending, start] = useTransition();
   useEffect(() => { if (pay?.ok) { setPayOpen(false); router.refresh(); } }, [pay, router]);
@@ -73,7 +74,7 @@ export function ProcessCard({ lead, payments, canVoid, canPay: mayPay, canVerify
 
       <Modal open={payOpen} onClose={() => setPayOpen(false)} title={lead.stage === "WON" ? "Add a payment" : "Record payment"}>
         {payOpen && (
-          <form action={payAction}>
+          <form onSubmit={payAction}>
             <input type="hidden" name="leadId" value={lead.id} />
             <p className="muted" style={{ marginBottom: 14 }}>{lead.stage === "WON" ? "Another payment from " : "Mark "}{lead.name}{lead.stage === "WON" ? "." : " as paid — they become a customer."}</p>
             <StageFields stage="WON" expectedValue={Math.max(0, lead.value - total)} />

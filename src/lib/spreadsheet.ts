@@ -1,5 +1,7 @@
 import "server-only";
 import ExcelJS from "exceljs";
+import { assertSafeZip, SpreadsheetError } from "./zip-guard";
+export { SpreadsheetError };
 
 export const MAX_FILE_BYTES = 8 * 1024 * 1024;
 export const MAX_ROWS = 10_000;
@@ -52,7 +54,7 @@ function cellText(v: ExcelJS.CellValue): string {
   return String(v).trim();
 }
 
-export class SpreadsheetError extends Error {}
+
 
 export async function parseSpreadsheet(buf: Buffer, filename: string): Promise<Parsed> {
   if (buf.length === 0) throw new SpreadsheetError("The file is empty.");
@@ -64,6 +66,7 @@ export async function parseSpreadsheet(buf: Buffer, filename: string): Promise<P
 
   if (isOle) throw new SpreadsheetError("Old .xls files aren’t supported. Open it in Excel and choose Save As → .xlsx or .csv.");
   if (isZip) {
+    assertSafeZip(buf);
     const wb = new ExcelJS.Workbook();
     try { await wb.xlsx.load(buf as unknown as ExcelJS.Buffer); } catch { throw new SpreadsheetError("Couldn’t read that Excel file. Is it a valid .xlsx?"); }
     const ws = wb.worksheets.find((w) => w.actualRowCount > 0);

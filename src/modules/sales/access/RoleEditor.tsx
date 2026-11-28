@@ -1,4 +1,5 @@
 "use client";
+import { useFormAction } from "@/lib/use-form-action";
 import Link from "next/link";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -30,7 +31,7 @@ export function RoleEditor({ role, roles }: { role: RoleView | null; roles: Role
   const [description, setDescription] = useState(role?.description ?? "");
   const [dashboard, setDashboard] = useState(role?.dashboard ?? "REP");
   const [caps, setCaps] = useState<string[]>(role?.caps ?? []);
-  const [state, action, pending] = useActionState(saveRole, undefined);
+  const [state, action, pending] = useFormAction(saveRole);
   const [busy, start] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
   const problem = roleProblem({ name, dashboard, capabilities: caps });
@@ -42,7 +43,7 @@ export function RoleEditor({ role, roles }: { role: RoleView | null; roles: Role
   const act = (fn: () => Promise<{ ok: boolean; error?: string; key?: string }>, after?: (k?: string) => void) => start(async () => { const r = await fn(); if (!r.ok) setMsg(r.error ?? "Failed"); else { setMsg(null); after?.(r.key); router.refresh(); } });
 
   return (
-    <form action={action} className="card card-pad" style={{ display: "grid", gap: 20 }} key={role?.key ?? "new"}>
+    <form onSubmit={action} className="card card-pad" style={{ display: "grid", gap: 20 }} key={role?.key ?? "new"}>
       {role && <input type="hidden" name="key" value={role.key} />}
       {!role && (
         <label className="field"><span>Start from</span>

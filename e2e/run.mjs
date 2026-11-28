@@ -153,11 +153,11 @@ try {
   await adm.click('button:has-text("Create role")'); await adm.waitForURL(/role=R_/, { waitUntil: "commit" }); await adm.waitForTimeout(800);
   ok((await adm.locator(`a.role-item:has-text("${roleName}")`).count()) === 1, "an admin can create a custom role from a template");
   await adm.goto(B + "/sales/access?tab=users"); await adm.click('button:has-text("Add person")');
-  await adm.fill("dialog input[name=name]", "Kiran Das"); await adm.fill("dialog input[name=email]", personEmail); await adm.selectOption("dialog select[name=role]", { label: roleName }); await adm.fill("dialog input[name=password]", "Temp-Pass-12345"); await adm.click("dialog button.btn-primary"); await adm.waitForTimeout(1500);
+  await adm.fill("dialog input[name=name]", "Kiran Das"); await adm.fill("dialog input[name=email]", personEmail); await adm.selectOption("dialog select[name=role]", { label: roleName }); await adm.fill("dialog input[name=password]", "Rivers-Lamp-7421"); await adm.click("dialog button.btn-primary"); await adm.waitForTimeout(1500);
   ok((await adm.locator(`tr:has-text("${personEmail}")`).count()) === 1, "an admin can add a person with that role");
-  const kp = await page(); await login(kp, personEmail, "Temp-Pass-12345");
+  const kp = await page(); await login(kp, personEmail, "Rivers-Lamp-7421");
   ok(kp.url().endsWith("/change-password"), "a new person must choose their own password");
-  await kp.fill("input[name=current]", "Temp-Pass-12345"); await kp.fill("input[name=next]", "Kiran-new-pass-77"); await kp.fill("input[name=confirm]", "Kiran-new-pass-77"); await kp.click("button.btn-primary"); await kp.waitForTimeout(2000);
+  await kp.fill("input[name=current]", "Rivers-Lamp-7421"); await kp.fill("input[name=next]", "Lantern-river-pass-77"); await kp.fill("input[name=confirm]", "Lantern-river-pass-77"); await kp.click("button.btn-primary"); await kp.waitForTimeout(2000);
   const navOf = async (pg) => (await pg.locator("aside nav a").allInnerTexts()).join("|");
   ok(!(await navOf(kp)).includes("Call queue") && (await navOf(kp)).includes("Leads"), "the person's menu matches exactly what their role allows");
   await kp.goto(B + "/sales/call"); ok(new URL(kp.url()).pathname === "/sales", "a permission the role lacks is enforced on the server");
