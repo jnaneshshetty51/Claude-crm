@@ -6,11 +6,12 @@ import { Icon } from "@/components/Icon";
 import { paymentModeLabel, stageMeta } from "./constants";
 import { recordPayment, voidPayment } from "./actions";
 import { StageFields } from "./StageFields";
+import { VerifyButton } from "./VerifyButton";
 import { daysInStage } from "./logic";
 import { dateTime, money, shortDate } from "@/lib/format";
 
-export type ProcessPayment = { id: string; amount: number; mode: string; reference: string | null; paidAt: string; by: string | null; voidedAt: string | null; voidReason: string | null };
-export type ProcessLead = { id: string; name: string; value: number; stage: string; stageChangedAt: string; meetingAt: string | null; onboardingAt: string | null; lostReason: string | null };
+export type ProcessPayment = { id: string; amount: number; mode: string; reference: string | null; paidAt: string; by: string | null; voidedAt: string | null; voidReason: string | null; verifiedAt: string | null; verifiedBy: string | null };
+export type ProcessLead = { id: string; name: string; value: number; stage: string; stageChangedAt: string; meetingAt: string | null; onboardingAt: string | null; lostReason: string | null; meetingWith?: string | null; onboardingWith?: string | null };
 
 function nextStep(l: ProcessLead, now: number): { text: string; tone?: "warn" | "good" } {
   const past = (d: string | null) => !!d && new Date(d).getTime() < now;
@@ -27,7 +28,7 @@ function nextStep(l: ProcessLead, now: number): { text: string; tone?: "warn" | 
 }
 
 /** Where the lead is in the process, what happens next, and the money received. */
-export function ProcessCard({ lead, payments, canVoid }: { lead: ProcessLead; payments: ProcessPayment[]; canVoid: boolean }) {
+export function ProcessCard({ lead, payments, canVoid, canPay: mayPay, canVerify = false }: { lead: ProcessLead; payments: ProcessPayment[]; canVoid: boolean; canPay: boolean; canVerify?: boolean }) {
   const router = useRouter();
   const [now] = useState(() => Date.now());
   const step = nextStep(lead, now);
@@ -39,7 +40,7 @@ export function ProcessCard({ lead, payments, canVoid }: { lead: ProcessLead; pa
   const [vErr, setVErr] = useState<string | null>(null);
   const [vPending, start] = useTransition();
   useEffect(() => { if (pay?.ok) { setPayOpen(false); router.refresh(); } }, [pay, router]);
-  const canPay = lead.stage !== "LOST" && lead.stage !== "NEW";
+  const canPay = mayPay && lead.stage !== "LOST" && lead.stage !== "NEW";
   const days = daysInStage(lead.stageChangedAt, new Date(now));
 
   return (
@@ -48,8 +49,8 @@ export function ProcessCard({ lead, payments, canVoid }: { lead: ProcessLead; pa
       <p className={`next-step ${step.tone ?? ""}`}>{step.text}</p>
 
       <div className="milestones">
-        <div><span>Meeting</span>{lead.meetingAt ? dateTime(lead.meetingAt) : <i>Not booked</i>}</div>
-        <div><span>Onboarding call</span>{lead.onboardingAt ? dateTime(lead.onboardingAt) : <i>Not booked</i>}</div>
+        <div><span>Meeting{lead.meetingWith ? ` · with ${lead.meetingWith}` : ""}</span>{lead.meetingAt ? dateTime(lead.meetingAt) : <i>Not booked</i>}</div>
+        <div><span>Onboarding call{lead.onboardingWith ? ` · with ${lead.onboardingWith}` : ""}</span>{lead.onboardingAt ? dateTime(lead.onboardingAt) : <i>Not booked</i>}</div>
         <div><span>Expected</span>{lead.value ? money(lead.value) : <i>—</i>}</div>
         <div><span>Received</span><b className={total ? "up" : ""}>{money(total)}</b></div>
       </div>
@@ -61,6 +62,7 @@ export function ProcessCard({ lead, payments, canVoid }: { lead: ProcessLead; pa
               <span className="tl-icon call"><Icon name="card" size={15} /></span>
               <span className="grow"><b style={{ fontWeight: 500, textDecoration: p.voidedAt ? "line-through" : "none" }}>{money(p.amount)}</b> <span className="muted">· {paymentModeLabel(p.mode)}{p.reference ? ` · ${p.reference}` : ""}</span>
                 <div className="faint" style={{ fontSize: 12 }}>{shortDate(p.paidAt, true)}{p.by ? ` · ${p.by}` : ""}{p.voidedAt ? ` · voided: ${p.voidReason}` : ""}</div></span>
+              {!p.voidedAt && (p.verifiedAt ? <span className="badge up" title={p.verifiedBy ? `Verified by ${p.verifiedBy}` : undefined}>Verified</span> : <>{<span className="badge">Awaiting verification</span>}{canVerify && <VerifyButton ids={[p.id]} />}</>)}
               {canVoid && !p.voidedAt && <button className="btn btn-sm btn-plain" onClick={() => { setVErr(null); setVoiding(p); }}>Void</button>}
             </div>
           ))}

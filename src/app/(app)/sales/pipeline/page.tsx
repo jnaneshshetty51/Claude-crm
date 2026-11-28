@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireUser, isManager } from "@/lib/auth";
+import { requireCap, isManager, userCan } from "@/lib/auth";
 import { pipelineLeads, listUsers } from "@/modules/sales/queries";
 import { Board } from "@/modules/sales/Board";
 import { NewLeadButton } from "@/modules/sales/NewLeadButton";
@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Pipeline" };
 export const dynamic = "force-dynamic";
 
 export default async function PipelinePage({ searchParams }: { searchParams: Promise<{ owner?: string }> }) {
-  const user = await requireUser();
+  const user = await requireCap("workLeads");
   const { owner } = await searchParams;
   const [leads, users] = await Promise.all([pipelineLeads(user, owner), listUsers()]);
   return (

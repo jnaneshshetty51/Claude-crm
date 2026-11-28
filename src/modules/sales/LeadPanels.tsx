@@ -9,7 +9,7 @@ import { currencySymbol, dateTime } from "@/lib/format";
 import { suggestStage } from "./logic";
 import { addNote, changeStage, createTask, archiveLead, restoreLead, logCall, logSession, scheduleSession, toggleTask, updateLead } from "./actions";
 import { StageDialog, stageNeedsDialog } from "./StageDialog";
-import { StageFields } from "./StageFields";
+import { AssigneeSelect, StageFields } from "./StageFields";
 import { tomorrowAt } from "@/lib/tz";
 import { setDoNotContact } from "./messaging-actions";
 
@@ -142,6 +142,7 @@ function SessionForm({ lead }: { lead: PanelLead }) {
           <input type="hidden" name="leadId" value={lead.id} /><input type="hidden" name="kind" value={kind} />
           <label className="field"><span>{existing ? "New date & time" : "Date & time"} *</span>
             <input className="input" type="datetime-local" name="at" required defaultValue={tomorrowAt(kind === "MEETING" ? 11 : 11)} /></label>
+          <div style={{ marginTop: 12 }}><AssigneeSelect label={kind === "MEETING" ? "Who takes the meeting?" : "Who takes the onboarding call?"} /></div>
           <p className="faint" style={{ fontSize: 12, marginTop: 8 }}>You’ll get a reminder shortly before it starts{lead.stage === "NEW" || lead.stage === "CONTACTED" || lead.stage === "QUALIFIED" ? ", and the lead moves to " + (kind === "MEETING" ? "Meeting" : "Onboarding") : ""}.</p>
           {sched && !sched.ok && <div className="form-error" role="alert" style={{ marginTop: 12 }}>{sched.error}</div>}
           <div className="modal-foot"><button className="btn btn-primary" disabled={schedPending}>{schedPending ? "Saving…" : existing ? "Reschedule" : "Schedule"}</button></div>
@@ -158,6 +159,7 @@ function SessionForm({ lead }: { lead: PanelLead }) {
               <label className="field full"><span>{o.reschedule ? "New date & time" : "Onboarding call date & time"} *</span>
                 <input className="input" type="datetime-local" name="nextAt" required defaultValue={tomorrowAt(11)} /></label>
             )}
+            {o && (o.reschedule || o.suggest === "ONBOARDING") && <div className="full"><AssigneeSelect label={o.suggest === "ONBOARDING" ? "Who takes the onboarding call?" : "Who takes it?"} /></div>}
             {o && !o.reschedule && !o.suggest && (
               <label className="field full"><span>Follow up on (optional)</span><input className="input" type="datetime-local" name="nextAt" defaultValue={tomorrowAt(10)} /></label>
             )}
@@ -215,7 +217,7 @@ export function TaskCheck({ id, done, label }: { id: string; done: boolean; labe
 }
 
 type EditLead = { id: string; name: string; company: string | null; email: string | null; phone: string | null; city: string | null; source: string; archivedAt?: Date | null; value: number; priority: string; notes: string | null; ownerId: string | null };
-export function LeadMenu({ lead, users, canManage }: { lead: EditLead; users: { id: string; name: string }[]; canManage: boolean }) {
+export function LeadMenu({ lead, users, canManage, canAssign }: { lead: EditLead; users: { id: string; name: string }[]; canManage: boolean; canAssign: boolean }) {
   const router = useRouter();
   const org = useOrg();
   const [open, setOpen] = useState(false);
@@ -245,7 +247,7 @@ export function LeadMenu({ lead, users, canManage }: { lead: EditLead; users: { 
             <label className="field"><span>City</span><input className="input" name="city" defaultValue={lead.city ?? ""} /></label>
             <label className="field"><span>Source</span><select className="select" name="source" defaultValue={lead.source}>{[...new Set([lead.source, ...org.sources])].map((s) => <option key={s}>{s}</option>)}</select></label>
             <label className="field"><span>Priority</span><select className="select" name="priority" defaultValue={lead.priority}>{PRIORITIES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
-            {canManage && (
+            {canAssign && (
               <label className="field full"><span>Owner</span>
                 <select className="select" name="ownerId" defaultValue={lead.ownerId ?? ""}><option value="">Unassigned</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
             )}

@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { Icon } from "@/components/Icon";
 import { useOrg } from "@/components/OrgProvider";
 import { FIELDS, type FieldKey } from "./importing";
+import { roleLabel } from "@/lib/permissions";
 import { previewImport, runImport, type ImportPreview, type ImportSummary } from "./import-actions";
 
 type Rep = { id: string; name: string; role: string };
@@ -183,7 +184,7 @@ export function ImportWizard({ reps }: { reps: Rep[] }) {
                   <label key={r.id} className="badge" style={{ padding: "8px 12px", justifyContent: "flex-start", gap: 8 }}>
                     <input type={strategy === "SINGLE" ? "radio" : "checkbox"} name="reps" checked={repIds.includes(r.id)}
                       onChange={(e) => setRepIds((cur) => strategy === "SINGLE" ? [r.id] : e.target.checked ? [...cur, r.id] : cur.filter((x) => x !== r.id))} />
-                    {r.name}<span className="faint">{r.role === "REP" ? "" : r.role.toLowerCase()}</span>
+                    {r.name}<span className="faint">{r.role === "REP" ? "" : roleLabel(r.role)}</span>
                   </label>
                 ))}
               </div>

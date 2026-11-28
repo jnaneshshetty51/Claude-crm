@@ -17,8 +17,8 @@ const ok = (cond, msg) => { if (!cond) throw new Error(`FAILED: ${msg}`); passed
 async function page(vw = { width: 1360, height: 900 }) {
   const ctx = await browser.newContext({ viewport: vw });
   const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(e.message));
-  p.on("console", (m) => m.type() === "error" && !/Failed to load resource|chrome-error/.test(m.text()) && errors.push(m.text()));
+  p.on("pageerror", (e) => errors.push(`${new URL(p.url()).pathname} — ${e.message.slice(0, 140)}`));
+  p.on("console", (m) => m.type() === "error" && !/Failed to load resource|chrome-error/.test(m.text()) && errors.push(`${new URL(p.url()).pathname} — ${m.text().slice(0, 140)}`));
   return p;
 }
 async function login(p, email, pw = "password123") {
@@ -110,6 +110,39 @@ try {
   await admin.goto(B + "/sales/reports"); await admin.waitForSelector("text=Rep performance"); ok(true, "reports render");
   await admin.goto(B + "/sales/settings"); ok((await admin.textContent("h1")) === "Settings", "admin can open settings");
   await mgr.goto(B + "/sales/settings"); ok(mgr.url().endsWith("/sales"), "managers can't open admin settings");
+
+  console.log("Roles & dashboards");
+  const ROLES = [
+    ["admin@crm.test", "Active people", ["Settings", "Audit log", "Team"], ["/sales/settings"], []],
+    ["manager@crm.test", "Team targets", ["Reports", "Payments", "Team", "Call queue"], ["/sales/reports", "/sales/import"], ["/sales/settings"]],
+    ["leadmgr@crm.test", "Unassigned pool", ["Import", "Leads"], ["/sales/import", "/sales/leads"], ["/sales/payments", "/sales/reports", "/sales/call", "/sales/pipeline"]],
+    ["sam@crm.test", "My targets", ["Call queue", "Meetings", "WhatsApp"], ["/sales/call"], ["/sales/import", "/sales/payments", "/sales/reports", "/sales/team"]],
+    ["onboarding@crm.test", "Today’s schedule", ["Meetings", "Pipeline"], ["/sales/meetings"], ["/sales/call", "/sales/import", "/sales/payments"]],
+    ["finance@crm.test", "Verification queue", ["Payments"], ["/sales/payments"], ["/sales/leads", "/sales/pipeline", "/sales/import", "/sales/meetings"]],
+  ];
+  for (const [email, marker, navHas, allowed, blocked] of ROLES) {
+    const rp = await page(); await login(rp, email);
+    await rp.waitForSelector("h1");
+    ok((await rp.locator(`text=${marker}`).count()) > 0, `${email.split("@")[0]} lands on their own dashboard`);
+    const nav = (await rp.locator("aside nav a").allInnerTexts()).join("|");
+    ok(navHas.every((n) => nav.includes(n)), `${email.split("@")[0]} sees the right menu`);
+    for (const r of allowed) { await rp.goto(B + r); ok(new URL(rp.url()).pathname === r, `${email.split("@")[0]} can open ${r}`); }
+    for (const r of blocked) { await rp.goto(B + r); await rp.waitForTimeout(300); ok(new URL(rp.url()).pathname === "/sales", `${email.split("@")[0]} is kept out of ${r}`); }
+  }
+
+  const lm = await page(); await login(lm, "leadmgr@crm.test");
+  if (await lm.locator('button:has-text("Distribute"):not([disabled])').count()) {
+    await lm.click('button:has-text("Distribute")'); await lm.locator("dialog[open]").getByText("will be assigned").waitFor();
+    await lm.click('dialog button:has-text("Assign leads")'); await lm.getByText("Everyone has been notified").waitFor();
+    ok(true, "the lead manager can distribute the unassigned pool");
+  } else ok((await lm.locator("text=everything is assigned").count()) > 0, "the lead manager sees an empty pool as all assigned");
+  const finp = await page(); await login(finp, "finance@crm.test");
+  if ((await finp.locator('button:has-text("Verify all")').count()) > 0) { await finp.click('button:has-text("Verify all")'); await finp.waitForTimeout(2000); }
+  ok((await finp.locator("text=Everything received has been verified").count()) > 0 || (await finp.locator("text=All verified").count()) > 0, "finance can verify payments");
+  const mgr2 = await page(); await login(mgr2, "manager@crm.test");
+  await mgr2.selectOption('select[aria-label="View dashboard as"]', { label: "Sam Rivera · Sales Rep" }); await mgr2.waitForSelector(".viewing");
+  ok((await mgr2.locator('a:has-text("Start calling")').count()) === 0, "“view as” shows another person's dashboard, read-only");
+  ok((await mgr2.locator('select[aria-label="View dashboard as"] option', { hasText: "Alex" }).count()) === 0, "managers can't view the admin's dashboard");
 
   console.log("Mobile");
   const mob = await page({ width: 390, height: 844 }); await login(mob, "sam@crm.test");

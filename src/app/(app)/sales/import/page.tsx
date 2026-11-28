@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireManager } from "@/lib/auth";
+import { requireCap } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageHead } from "@/modules/sales/ui";
 import { ImportWizard } from "@/modules/sales/ImportWizard";
@@ -11,9 +11,9 @@ export const metadata: Metadata = { title: "Import leads" };
 export const dynamic = "force-dynamic";
 
 export default async function ImportPage() {
-  await requireManager();
+  await requireCap("importLeads");
   const [reps, batches] = await Promise.all([
-    db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }),
+    db.user.findMany({ where: { active: true, role: { in: ["ADMIN", "MANAGER", "REP", "ONBOARDING"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } }),
     db.importBatch.findMany({ orderBy: { createdAt: "desc" }, take: 15, include: { uploadedBy: { select: { name: true } } } }),
   ]);
   return (

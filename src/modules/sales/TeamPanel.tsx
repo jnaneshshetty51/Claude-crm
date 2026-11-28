@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { Modal } from "@/components/Modal";
 import { Icon } from "@/components/Icon";
 import { createUser, updateUser, resetPassword, setUserPhone } from "./team-actions";
+import { ROLES, roleLabel } from "@/lib/permissions";
 
 export function AddPerson() {
   const [open, setOpen] = useState(false);
@@ -18,7 +19,7 @@ export function AddPerson() {
             <label className="field full"><span>Full name</span><input className="input" name="name" required autoFocus /></label>
             <label className="field full"><span>Email</span><input className="input" type="email" name="email" required /></label>
             <label className="field"><span>Work / WhatsApp number</span><input className="input" type="tel" name="phone" placeholder="+91 98765 43210" /></label>
-            <label className="field"><span>Role</span><select className="select" name="role" defaultValue="REP"><option value="REP">Sales rep</option><option value="MANAGER">Manager</option><option value="ADMIN">Admin</option></select></label>
+            <label className="field full"><span>Role</span><select className="select" name="role" defaultValue="REP">{ROLES.map((r) => <option key={r.key} value={r.key}>{r.label} — {r.blurb}</option>)}</select></label>
             <label className="field full"><span>Temporary password</span><input className="input" type="text" name="password" minLength={10} required autoComplete="off" />
               <small className="faint">They’ll be asked to choose their own at first sign-in. 10+ characters, letters and numbers.</small></label>
           </div>
@@ -42,7 +43,7 @@ export function RoleControls({ id, name, role, active, phone, isMe }: { id: stri
     <span style={{ display: "inline-flex", gap: 8, alignItems: "center", opacity: pending ? 0.6 : 1, flexWrap: "wrap", justifyContent: "flex-end" }}>
       {!isMe && (
         <select className="select" style={{ width: "auto", height: 30, fontSize: 13 }} aria-label={`Role for ${name}`} value={role} onChange={(e) => run(() => updateUser(id, { role: e.target.value }))}>
-          <option value="REP">Sales rep</option><option value="MANAGER">Manager</option><option value="ADMIN">Admin</option>
+          {ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
         </select>
       )}
       <button className="btn btn-sm" onClick={() => setOpen("phone")}>Number</button>

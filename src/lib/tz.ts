@@ -51,3 +51,18 @@ export function tomorrowAt(hour: number, tz = ORG_TZ) {
 }
 
 export const hourInTz = (d = new Date(), tz = ORG_TZ) => parts(d, tz).hour;
+
+/** "2026-11" for the month containing `d` in the org timezone. */
+export function monthKey(d = new Date(), tz = ORG_TZ) {
+  const p = parts(d, tz);
+  return `${p.year}-${String(p.month).padStart(2, "0")}`;
+}
+
+/** [start, end) of the org-timezone month containing `d`. */
+export function monthRange(d = new Date(), tz = ORG_TZ): { start: Date; end: Date; days: number; elapsed: number } {
+  const p = parts(d, tz);
+  const next = p.month === 12 ? { y: p.year + 1, m: 1 } : { y: p.year, m: p.month + 1 };
+  const start = zonedToUtc(`${p.year}-${String(p.month).padStart(2, "0")}-01T00:00`, tz)!;
+  const end = zonedToUtc(`${next.y}-${String(next.m).padStart(2, "0")}-01T00:00`, tz)!;
+  return { start, end, days: Math.round((end.getTime() - start.getTime()) / 86_400_000), elapsed: p.day };
+}

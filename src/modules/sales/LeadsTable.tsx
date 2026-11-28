@@ -14,7 +14,7 @@ export type LeadRow = {
   nextFollowUpAt: string | null; lastContactAt: string | null; archived: boolean;
 };
 
-export function LeadsTable({ rows, total, filters, canBulk, users }: { rows: LeadRow[]; total: number; filters: LeadFilters; canBulk: boolean; users: { id: string; name: string }[] }) {
+export function LeadsTable({ rows, total, filters, canAssign, canManage, users, empty }: { rows: LeadRow[]; total: number; filters: LeadFilters; canAssign: boolean; canManage: boolean; empty?: React.ReactNode; users: { id: string; name: string }[] }) {
   const router = useRouter();
   const org = useOrg();
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -42,7 +42,7 @@ export function LeadsTable({ rows, total, filters, canBulk, users }: { rows: Lea
 
   return (
     <>
-      {canBulk && (sel.size > 0 || allMatching) && (
+      {canAssign && (sel.size > 0 || allMatching) && (
         <div className="bulkbar" role="region" aria-label="Bulk actions">
           <b>{count.toLocaleString()} selected</b>
           {!allMatching && pageAll && total > rows.length && <button className="btn-plain btn btn-sm" onClick={() => setAllMatching(true)}>Select all {total.toLocaleString()} matching</button>}
@@ -50,11 +50,13 @@ export function LeadsTable({ rows, total, filters, canBulk, users }: { rows: Lea
             onChange={(e) => { const v = e.target.value; if (v) run(() => bulkAssign(target(), v === "__none" ? "" : v), "Assigned"); }}>
             <option value="">Assign to…</option><option value="__none">Unassigned</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
+          {canManage && (<>
           <select className="select" style={{ width: "auto", height: 32 }} aria-label="Move to stage" value="" disabled={pending}
             onChange={(e) => { const v = e.target.value; if (v === "LOST") setLostFor(true); else if (v) run(() => bulkStage(target(), v), "Moved"); }}>
             <option value="">Move to stage…</option>{STAGES.filter((s) => BULK_SAFE_STAGES.includes(s.key)).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
           <button className="btn btn-sm btn-danger" disabled={pending} onClick={() => { if (confirm(`Archive ${count.toLocaleString()} lead${count === 1 ? "" : "s"}? A manager can restore them later.`)) run(() => bulkArchive(target()), "Archived"); }}>Archive</button>
+          </>)}
           <button className="btn btn-sm" onClick={() => { setSel(new Set()); setAllMatching(false); }}>Clear</button>
         </div>
       )}
@@ -68,10 +70,11 @@ export function LeadsTable({ rows, total, filters, canBulk, users }: { rows: Lea
         </div>
       )}
       {msg && <div className={msg.ok ? "form-ok" : "form-error"} role="status" style={{ margin: "10px 16px 0" }}>{msg.text}</div>}
+      {rows.length === 0 ? (empty ?? null) : (
       <div className="table-wrap">
         <table>
           <thead><tr>
-            {canBulk && <th style={{ width: 36, paddingRight: 0 }}><input type="checkbox" aria-label="Select all on this page" checked={pageAll} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>}
+            {canAssign && <th style={{ width: 36, paddingRight: 0 }}><input type="checkbox" aria-label="Select all on this page" checked={pageAll} onChange={(e) => setSel(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></th>}
             <th>Lead</th><th>Stage</th><th className="hide-sm">Source</th><th>Value</th><th className="hide-sm">Owner</th><th>Next follow-up</th>
           </tr></thead>
           <tbody>
@@ -79,14 +82,14 @@ export function LeadsTable({ rows, total, filters, canBulk, users }: { rows: Lea
               const overdue = l.nextFollowUpAt && new Date(l.nextFollowUpAt).getTime() < now && l.stage !== "WON" && l.stage !== "LOST";
               return (
                 <tr key={l.id} className="rel" style={{ background: sel.has(l.id) ? "var(--accent-soft)" : undefined, opacity: l.archived ? 0.6 : 1 }}>
-                  {canBulk && <td style={{ paddingRight: 0, position: "relative", zIndex: 1 }}><input type="checkbox" aria-label={`Select ${l.name}`} checked={sel.has(l.id) || allMatching} onChange={(e) => { setAllMatching(false); setSel((s) => { const n = new Set(s); e.target.checked ? n.add(l.id) : n.delete(l.id); return n; }); }} /></td>}
+                  {canAssign && <td style={{ paddingRight: 0, position: "relative", zIndex: 1 }}><input type="checkbox" aria-label={`Select ${l.name}`} checked={sel.has(l.id) || allMatching} onChange={(e) => { setAllMatching(false); setSel((s) => { const n = new Set(s); e.target.checked ? n.add(l.id) : n.delete(l.id); return n; }); }} /></td>}
                   <td><Link href={`/sales/leads/${l.id}`} className="row-link primary">{l.name}</Link><div className="secondary">{l.sub}</div></td>
                   <td><StageBadge stage={l.stage} /></td>
                   <td className="hide-sm muted">{sourceLabel(l.source)}</td>
                   <td className="num">{l.value ? money(l.value) : <span className="faint">—</span>}</td>
                   <td className="hide-sm"><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={l.owner} />{l.owner?.split(" ")[0] ?? <span className="faint">Unassigned</span>}</span></td>
                   <td className={overdue ? "overdue" : "muted"}>
-                    {l.nextFollowUpAt ? <>{overdue ? "Overdue · " : ""}{shortDate(l.nextFollowUpAt)}</> : <span className="faint">{l.lastContactAt ? `Last contact ${relTime(l.lastContactAt)}` : "Not contacted"}</span>}
+                    {l.nextFollowUpAt ? <>{overdue ? "Overdue · " : ""}{shortDate(l.nextFollowUpAt)}</> : <span className="faint" suppressHydrationWarning>{l.lastContactAt ? `Last contact ${relTime(l.lastContactAt)}` : "Not contacted"}</span>}
                   </td>
                 </tr>
               );
@@ -94,6 +97,7 @@ export function LeadsTable({ rows, total, filters, canBulk, users }: { rows: Lea
           </tbody>
         </table>
       </div>
+      )}
     </>
   );
 }

@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { notify } from "@/lib/notify";
 import { getSettings } from "@/lib/settings";
-import { requireUser, isManager } from "@/lib/auth";
+import { requireUser, userCan } from "@/lib/auth";
 import { parseSpreadsheet, SpreadsheetError } from "@/lib/spreadsheet";
 import { buildLeads, isFieldKey, roundRobin, suggestMapping, type FieldKey } from "./importing";
 import { fail, type Result } from "./server";
@@ -19,7 +19,7 @@ export type ImportSummary = {
 
 async function requireImporter() {
   const u = await requireUser();
-  return isManager(u) ? u : null;
+  return userCan(u, "importLeads") ? u : null;
 }
 
 async function readFile(fd: FormData) {

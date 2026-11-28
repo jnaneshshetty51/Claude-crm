@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { db } from "./db";
 import { SESSION_COOKIE, verifySession } from "./session";
 
-export type Role = "ADMIN" | "MANAGER" | "REP";
+import { can, type Capability, type Role } from "./permissions";
+export type { Role };
 export type SessionUser = { id: string; name: string; email: string; role: Role; phone: string | null; mustChangePassword: boolean };
 
 export const getUser = cache(async (): Promise<SessionUser | null> => {
@@ -30,11 +31,14 @@ export async function requireUser(): Promise<SessionUser> {
   return u;
 }
 
-export async function requireManager(): Promise<SessionUser> {
+/** Signed in AND allowed to use this capability; otherwise bounced to their dashboard. */
+export async function requireCap(cap: Capability): Promise<SessionUser> {
   const u = await requireUser();
-  if (u.role === "REP") redirect("/sales");
+  if (!can(u.role, cap)) redirect("/sales");
   return u;
 }
+
+export const requireManager = () => requireCap("manage");
 
 export async function requireAdmin(): Promise<SessionUser> {
   const u = await requireUser();
@@ -42,7 +46,9 @@ export async function requireAdmin(): Promise<SessionUser> {
   return u;
 }
 
-export const isManager = (u: Pick<SessionUser, "role">) => u.role !== "REP";
+/** Admin or Sales Manager. (Lead Manager, Finance etc. have their own, narrower capabilities.) */
+export const isManager = (u: Pick<SessionUser, "role">) => can(u.role, "manage");
+export const userCan = (u: Pick<SessionUser, "role">, cap: Capability) => can(u.role, cap);
 
 export const PASSWORD_MIN = 10;
 export function passwordProblem(pw: string): string | null {

@@ -8,6 +8,7 @@ import { audit } from "@/lib/audit";
 import { getSettings } from "@/lib/settings";
 import { normalizePhone } from "@/lib/phone";
 import { passwordProblem, requireUser } from "@/lib/auth";
+import { ROLE_KEYS } from "@/lib/permissions";
 import { fail, type Result } from "./server";
 
 async function requireAdmin() {
@@ -19,7 +20,7 @@ const newUser = z.object({
   name: z.string().trim().min(1, "Name is required").max(80),
   email: z.string().trim().toLowerCase().email("Enter a valid email"),
   password: z.string().max(128),
-  role: z.enum(["ADMIN", "MANAGER", "REP"]),
+  role: z.enum(ROLE_KEYS as [string, ...string[]]),
   phone: z.string().trim().max(30).optional(),
 });
 
@@ -47,7 +48,7 @@ export async function updateUser(id: string, patch: { role?: string; active?: bo
   if (!admin) return fail("Only admins can change roles");
   if (id === admin.id) return fail("You can’t change your own role or access");
   const data: { role?: string; active?: boolean; tokenVersion?: { increment: number } } = {};
-  if (patch.role && ["ADMIN", "MANAGER", "REP"].includes(patch.role)) data.role = patch.role;
+  if (patch.role && (ROLE_KEYS as string[]).includes(patch.role)) data.role = patch.role;
   if (typeof patch.active === "boolean") { data.active = patch.active; if (!patch.active) data.tokenVersion = { increment: 1 }; }
   await db.user.update({ where: { id }, data });
   await audit(admin, "user.updated", "user", id, patch);

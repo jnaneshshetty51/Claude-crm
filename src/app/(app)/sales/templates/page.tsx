@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser, isManager } from "@/lib/auth";
+import { requireCap, isManager, userCan } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageHead } from "@/modules/sales/ui";
 import { TemplateManager } from "@/modules/sales/TemplateManager";
@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Message templates" };
 export const dynamic = "force-dynamic";
 
 export default async function TemplatesPage() {
-  const u = await requireUser();
+  const u = await requireCap("workLeads");
   const templates = await db.messageTemplate.findMany({ where: { active: true }, orderBy: [{ channel: "asc" }, { name: "asc" }] });
   return (
     <div className="page" style={{ maxWidth: 860 }}>

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { requireUser, isManager } from "@/lib/auth";
+import { requireUser, isManager, userCan } from "@/lib/auth";
 import { leadDetail, listUsers } from "@/modules/sales/queries";
 import { outcomeMeta, sessionOutcomeLabel, sourceLabel, stageMeta } from "@/modules/sales/constants";
 import { dateTime, money, relTime } from "@/lib/format";
@@ -47,6 +47,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   if (!lead) notFound();
   const now = new Date();
   const closed = lead.stage === "WON" || lead.stage === "LOST";
+  const canWork = userCan(user, "workLeads"), canEdit = userCan(user, "editLeads"), canAssign = userCan(user, "assignLeads");
   const panel = { id: lead.id, name: lead.name, value: lead.value, stage: lead.stage, meetingAt: lead.meetingAt?.toISOString() ?? null, onboardingAt: lead.onboardingAt?.toISOString() ?? null };
   const open = lead.tasks.filter((t) => !t.doneAt);
   const done = lead.tasks.filter((t) => t.doneAt).slice(0, 3);
@@ -64,13 +65,13 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </div>
         </div>
         <div className="head-actions">
-          {!lead.archivedAt && <ContactActions compact lead={{ id: lead.id, name: lead.name, company: lead.company, city: lead.city, phone: lead.phone, email: lead.email, doNotContact: lead.doNotContact }} />}
-          <LeadMenu lead={lead} users={users} canManage={isManager(user)} />
+          {!lead.archivedAt && canWork && <ContactActions compact lead={{ id: lead.id, name: lead.name, company: lead.company, city: lead.city, phone: lead.phone, email: lead.email, doNotContact: lead.doNotContact }} />}
+          {canEdit && <LeadMenu lead={lead} users={users} canManage={isManager(user)} canAssign={canAssign} />}
         </div>
       </header>
 
       <div className="card card-pad" style={{ marginBottom: 16 }}>
-        <StageStepper lead={panel} />
+        {canWork ? <StageStepper lead={panel} /> : <div style={{ display: "flex", gap: 10, alignItems: "center" }}><span className="muted">Stage</span><StageBadge stage={lead.stage} />{!canEdit && <span className="faint" style={{ fontSize: 12 }}>View only</span>}</div>}
         {lead.stage === "LOST" && lead.lostReason && <p className="muted" style={{ marginTop: 12 }}>Lost: {lead.lostReason}</p>}
       </div>
 
@@ -87,7 +88,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               <div><span>Priority</span>{lead.priority[0] + lead.priority.slice(1).toLowerCase()}</div>
               <div><span>Last contact</span>{lead.lastContactAt ? relTime(lead.lastContactAt, now) : "Never"}</div>
               <div><span>Call attempts</span>{lead.callAttempts}</div>
-              <div><span>Contact preference</span>{lead.doNotContact ? <b className="overdue">Do not contact</b> : "OK to contact"} {!lead.archivedAt && <DncToggle id={lead.id} value={lead.doNotContact} />}</div>
+              <div><span>Contact preference</span>{lead.doNotContact ? <b className="overdue">Do not contact</b> : "OK to contact"} {!lead.archivedAt && canWork && <DncToggle id={lead.id} value={lead.doNotContact} />}</div>
               {lead.batch && <div><span>Import batch</span><Link className="link" href={`/sales/leads?batch=${lead.batch.id}`}>{lead.batch.name}</Link></div>}
               <div><span>Added</span>{dateTime(lead.createdAt)}</div>
               {lead.notes && <div><span>Notes</span><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{lead.notes}</p></div>}
@@ -118,11 +119,12 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
 
         <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
           {!lead.archivedAt && (
-            <ProcessCard canVoid={isManager(user)}
-              lead={{ id: lead.id, name: lead.name, value: lead.value, stage: lead.stage, stageChangedAt: lead.stageChangedAt.toISOString(), meetingAt: panel.meetingAt, onboardingAt: panel.onboardingAt, lostReason: lead.lostReason }}
-              payments={lead.payments.map((p) => ({ id: p.id, amount: p.amount, mode: p.mode, reference: p.reference, paidAt: p.paidAt.toISOString(), by: p.recordedBy?.name ?? null, voidedAt: p.voidedAt?.toISOString() ?? null, voidReason: p.voidReason }))} />
+            <ProcessCard canVoid={isManager(user)} canPay={canWork} canVerify={userCan(user, "verifyPayments")}
+              lead={{ id: lead.id, name: lead.name, value: lead.value, stage: lead.stage, stageChangedAt: lead.stageChangedAt.toISOString(), meetingAt: panel.meetingAt, onboardingAt: panel.onboardingAt, lostReason: lead.lostReason,
+                meetingWith: lead.tasks.find((t) => t.kind === "MEETING" && !t.doneAt)?.assignee?.name ?? null, onboardingWith: lead.tasks.find((t) => t.kind === "ONBOARDING" && !t.doneAt)?.assignee?.name ?? null }}
+              payments={lead.payments.map((p) => ({ id: p.id, amount: p.amount, mode: p.mode, reference: p.reference, paidAt: p.paidAt.toISOString(), by: p.recordedBy?.name ?? null, voidedAt: p.voidedAt?.toISOString() ?? null, voidReason: p.voidReason, verifiedAt: p.verifiedAt?.toISOString() ?? null, verifiedBy: p.verifiedBy?.name ?? null }))} />
           )}
-          {!lead.archivedAt && <ActionPanel lead={panel} closed={closed} />}
+          {!lead.archivedAt && canWork && <ActionPanel lead={panel} closed={closed} />}
           <section className="card card-pad" aria-label="Activity">
             <div className="card-title">Activity</div>
             <div className="timeline">

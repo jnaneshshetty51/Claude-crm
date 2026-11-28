@@ -1,19 +1,21 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireManager } from "@/lib/auth";
+import { requireCap, userCan } from "@/lib/auth";
 import { PageHead } from "@/modules/sales/ui";
 import { paymentsReport } from "@/modules/sales/payments";
 import { rangeFor } from "@/modules/sales/reports";
 import { paymentModeLabel } from "@/modules/sales/constants";
 import { daysInStage } from "@/modules/sales/logic";
 import { money, shortDate } from "@/lib/format";
+import { VerifyButton } from "@/modules/sales/VerifyButton";
 
 export const metadata: Metadata = { title: "Payments" };
 export const dynamic = "force-dynamic";
 const RANGES = [["today", "Today"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"]] as const;
 
 export default async function PaymentsPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
-  await requireManager();
+  const user = await requireCap("seePayments");
+  const canVerify = userCan(user, "verifyPayments");
   const r = rangeFor((await searchParams).range ?? "30");
   const p = await paymentsReport(r.from, r.to);
   return (
@@ -25,16 +27,35 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
 
       <section className="grid-kpi">
         <div className="card kpi"><div className="label">Collected</div><div className="value num">{money(p.total)}</div><span className="delta faint">{p.count} payment{p.count === 1 ? "" : "s"}</span></div>
-        <div className="card kpi"><div className="label">Average payment</div><div className="value num">{money(p.count ? Math.round(p.total / p.count) : 0)}</div><span className="delta faint">per payment</span></div>
+        <div className="card kpi"><div className="label">Verified</div><div className="value num">{money(p.verified)}</div><span className="delta faint">{p.total ? `${Math.round((p.verified / p.total) * 100)}% of collected` : "—"}</span></div>
+        <div className="card kpi"><div className="label">Awaiting verification</div><div className="value num">{p.queue.length}</div><span className="delta faint">{money(p.pendingAmount)} to confirm</span></div>
         <div className="card kpi"><div className="label">Awaiting payment</div><div className="value num">{p.awaiting.length}</div><span className="delta faint">leads onboarded, not yet paid</span></div>
-        <div className="card kpi"><div className="label">Expected to come in</div><div className="value num">{money(p.receivable)}</div><span className="delta faint">deal value of those leads</span></div>
       </section>
 
-      <div className="grid-2" style={{ gridTemplateColumns: "1.5fr 1fr" }}>
+      {p.queue.length > 0 && (
+        <section className="card" style={{ overflow: "hidden", marginBottom: 16 }} aria-label="Needs verification">
+          <div className="card-pad" style={{ paddingBottom: 0, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <div className="card-title" style={{ marginBottom: 0 }}>Needs verification <span className="faint">{p.queue.length} · {money(p.pendingAmount)}</span></div>
+            {canVerify && <VerifyButton ids={p.queue.map((x) => x.id)} label={`Verify all ${p.queue.length}`} primary />}
+          </div>
+          <div className="table-wrap"><table>
+            <thead><tr><th>Lead</th><th>Amount</th><th className="hide-sm">Mode</th><th>Reference</th><th>Paid</th><th className="hide-sm">Recorded by</th><th aria-label="Verify" /></tr></thead>
+            <tbody>{p.queue.map((x) => (
+              <tr key={x.id}>
+                <td><Link className="link primary" href={`/sales/leads/${x.lead.id}`}>{x.lead.name}</Link><div className="secondary">{x.lead.owner?.name ?? ""}</div></td>
+                <td className="num"><b>{money(x.amount)}</b></td><td className="hide-sm muted">{paymentModeLabel(x.mode)}</td>
+                <td className="muted">{x.reference ?? <span className="overdue">none</span>}</td><td className="muted">{shortDate(x.paidAt)}</td>
+                <td className="hide-sm muted">{x.recordedBy?.name ?? "—"}</td>
+                <td style={{ textAlign: "right" }}>{canVerify && <VerifyButton ids={[x.id]} />}</td>
+              </tr>))}</tbody></table></div>
+        </section>
+      )}
+
+      <div className="grid-2 cols-15">
         <section className="card" style={{ overflow: "hidden" }} aria-label="Payments received">
           <div className="card-pad" style={{ paddingBottom: 0 }}><div className="card-title">Received</div></div>
           <div className="table-wrap"><table>
-            <thead><tr><th>Lead</th><th>Amount</th><th className="hide-sm">Mode</th><th className="hide-sm">Reference</th><th>Date</th><th className="hide-sm">Rep</th></tr></thead>
+            <thead><tr><th>Lead</th><th>Amount</th><th className="hide-sm">Mode</th><th className="hide-sm">Reference</th><th>Date</th><th>Status</th></tr></thead>
             <tbody>
               {p.rows.length === 0 && <tr><td colSpan={6}><div className="empty">No payments in this period</div></td></tr>}
               {p.rows.map((x) => (
@@ -42,7 +63,7 @@ export default async function PaymentsPage({ searchParams }: { searchParams: Pro
                   <td><Link className="link primary" href={`/sales/leads/${x.lead.id}`}>{x.lead.name}</Link><div className="secondary">{x.lead.company ?? ""}</div></td>
                   <td className="num" style={{ textDecoration: x.voidedAt ? "line-through" : "none" }}><b>{money(x.amount)}</b></td>
                   <td className="hide-sm muted">{paymentModeLabel(x.mode)}</td><td className="hide-sm muted">{x.reference ?? "—"}</td>
-                  <td className="muted">{shortDate(x.paidAt)}</td><td className="hide-sm muted">{x.lead.owner?.name.split(" ")[0] ?? "—"}</td>
+                  <td className="muted">{shortDate(x.paidAt)}</td><td>{x.voidedAt ? <span className="badge">Voided</span> : x.verifiedAt ? <span className="badge up" title={x.verifiedBy ? `Verified by ${x.verifiedBy.name}` : undefined}>Verified</span> : <span className="badge">Pending</span>}</td>
                 </tr>
               ))}
             </tbody></table></div>

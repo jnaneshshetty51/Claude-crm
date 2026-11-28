@@ -18,7 +18,16 @@ async function main() {
   const mgr = await mk("Priya Shah", "manager@crm.test", "MANAGER");
   const sam = await mk("Sam Rivera", "sam@crm.test", "REP");
   const jo = await mk("Jordan Lee", "jordan@crm.test", "REP");
+  const leadOps = await mk("Meera Iyer", "leadmgr@crm.test", "LEAD_OPS");
+  const onb = await mk("Ravi Nair", "onboarding@crm.test", "ONBOARDING");
+  const fin = await mk("Farah Khan", "finance@crm.test", "FINANCE");
   const reps = [sam, jo];
+  void leadOps;
+
+  const ym = new Intl.DateTimeFormat("en-CA", { timeZone: process.env.NEXT_PUBLIC_ORG_TIMEZONE || "UTC", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
+  for (const [u, t] of [[sam, { callsPerDay: 60, meetings: 12, revenue: 150000 }], [jo, { callsPerDay: 50, meetings: 10, revenue: 120000 }], [onb, { callsPerDay: 0, meetings: 0, revenue: 0 }]] as const) {
+    await db.target.upsert({ where: { userId_month: { userId: u.id, month: ym } }, update: t, create: { userId: u.id, month: ym, ...t } });
+  }
 
   if ((await db.messageTemplate.count()) === 0) {
     await db.messageTemplate.createMany({ data: [
@@ -76,13 +85,16 @@ async function main() {
     if (meetingAt) acts.push({ type: "MEETING", outcome: "SCHEDULED", body: `Meeting with ${name}`, createdAt: new Date(created.getTime() + day + 3_600_000) });
     for (const a of acts) await db.activity.create({ data: { ...a, leadId: lead.id, userId: owner.id, ...(a.type === "MEETING" ? { meta: { kind: "MEETING" } } : {}) } });
 
-    if (stage === "MEETING" && meetingAt) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, kind: "MEETING", title: `Meeting with ${name}`, dueAt: meetingAt } });
-    if (stage === "ONBOARDING" && onboardingAt) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, kind: "ONBOARDING", title: `Onboarding call with ${name}`, dueAt: onboardingAt } });
+    if (stage === "MEETING" && meetingAt) await db.task.create({ data: { leadId: lead.id, assigneeId: i % 2 === 0 ? onb.id : owner.id, kind: "MEETING", title: `Meeting with ${name}`, dueAt: meetingAt } });
+    if (stage === "ONBOARDING" && onboardingAt) await db.task.create({ data: { leadId: lead.id, assigneeId: onb.id, kind: "ONBOARDING", title: `Onboarding call with ${name}`, dueAt: onboardingAt } });
     if (!closed && lead.nextFollowUpAt) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, title: stage === "NEW" ? "Make first call" : stage === "PAYMENT" ? "Check payment status" : "Follow up", dueAt: lead.nextFollowUpAt } });
     if (stage === "PAYMENT" && !lead.nextFollowUpAt) await db.task.create({ data: { leadId: lead.id, assigneeId: owner.id, title: "Check payment status", dueAt: ahead(1, 10) } });
-    if (stage === "WON") await db.payment.create({ data: { leadId: lead.id, recordedById: owner.id, amount: value, mode: pick(modes), reference: `UTR${100000000 + Math.floor(rnd() * 899999999)}`, paidAt: ago(inStageDays) } });
+    if (stage === "WON") await db.payment.create({ data: { leadId: lead.id, recordedById: owner.id, amount: value, mode: pick(modes), reference: `UTR${100000000 + Math.floor(rnd() * 899999999)}`, paidAt: ago(inStageDays), ...(i % 2 === 0 ? { verifiedAt: ago(Math.max(0, inStageDays - 1)), verifiedById: fin.id } : {}) } });
   }
-  console.log("Seeded. Log in with admin@crm.test / manager@crm.test / sam@crm.test — password: password123");
+  for (let k = 0; k < 8; k++) {
+    await db.lead.create({ data: { name: `Pool Lead ${k + 1}`, company: pick(companies), city: pick(cities), source: pick(sources), phone: `+9197${String(10000000 + Math.floor(rnd() * 89999999))}`, createdAt: ago(Math.floor(rnd() * 6)), stage: "NEW", activities: { create: { type: "CREATED", body: "Imported · demo batch" } } } });
+  }
+  console.log("Seeded. Log in (password: password123): admin@, manager@, leadmgr@, sam@, jordan@, onboarding@, finance@ — all @crm.test");
   void admin;
 }
 

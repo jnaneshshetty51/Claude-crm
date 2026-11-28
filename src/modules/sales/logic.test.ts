@@ -33,3 +33,15 @@ describe("templates", () => {
 describe("time in stage", () => {
   it("counts whole days", () => expect(daysInStage(new Date("2026-11-20T10:00:00Z"), new Date("2026-11-28T09:00:00Z"))).toBe(7));
 });
+
+import { balancedDeal } from "./logic";
+describe("balancedDeal", () => {
+  const tally = (ids: string[]) => ids.reduce<Record<string, number>>((a, id) => ({ ...a, [id]: (a[id] ?? 0) + 1 }), {});
+  it("evens out when everyone starts equal", () => expect(tally(balancedDeal(7, [{ id: "a", load: 0 }, { id: "b", load: 0 }, { id: "c", load: 0 }]))).toEqual({ a: 3, b: 2, c: 2 }));
+  it("gives more to whoever has less waiting", () => expect(tally(balancedDeal(6, [{ id: "a", load: 10 }, { id: "b", load: 0 }]))).toEqual({ b: 6 }));
+  it("converges to equal totals", () => {
+    const r = tally(balancedDeal(10, [{ id: "a", load: 4 }, { id: "b", load: 0 }]));
+    expect(4 + (r.a ?? 0)).toBe(7); expect(r.b).toBe(7);
+  });
+  it("handles nobody", () => expect(balancedDeal(5, [])).toEqual([]));
+});

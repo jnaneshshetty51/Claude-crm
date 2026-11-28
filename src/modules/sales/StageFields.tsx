@@ -4,6 +4,17 @@ import { PAYMENT_MODES, stageMeta } from "./constants";
 import { needsOf } from "./logic";
 import { addDays, toInputValue } from "@/lib/tz";
 import { currencySymbol } from "@/lib/format";
+import { roleLabel } from "@/lib/permissions";
+
+/** "Who takes it?" — defaults to the lead's owner. */
+export function AssigneeSelect({ label = "Who takes it?" }: { label?: string }) {
+  const org = useOrg();
+  if (org.people.length < 2) return null;
+  return (
+    <label className="field"><span>{label}</span>
+      <select className="select" name="assigneeId" defaultValue=""><option value="">Same as lead owner</option>{org.people.map((p) => <option key={p.id} value={p.id}>{p.name} · {roleLabel(p.role)}</option>)}</select></label>
+  );
+}
 
 const at = (days: number, hour: number) => toInputValue(new Date(addDays(new Date(), days).getTime() + hour * 3_600_000));
 
@@ -21,6 +32,7 @@ export function StageFields({ stage, expectedValue = 0, current }: { stage: stri
         <label className="field"><span>Meeting date &amp; time *</span>
           <input className="input" type="datetime-local" name="meetingAt" required defaultValue={current?.meetingAt ? toInputValue(new Date(current.meetingAt)) : at(1, 11)} /></label>
       )}
+      {(needs.includes("meetingAt") || needs.includes("onboardingAt")) && <AssigneeSelect />}
       {needs.includes("onboardingAt") && (
         <label className="field"><span>Onboarding call date &amp; time *</span>
           <input className="input" type="datetime-local" name="onboardingAt" required defaultValue={current?.onboardingAt ? toInputValue(new Date(current.onboardingAt)) : at(2, 11)} /></label>

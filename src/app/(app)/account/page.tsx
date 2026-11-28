@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { requireUser } from "@/lib/auth";
+import { roleLabel } from "@/lib/permissions";
 import { PageHead } from "@/modules/sales/ui";
 import { PasswordForm } from "@/modules/sales/PasswordForm";
 
@@ -14,7 +15,7 @@ export default async function AccountPage() {
         <div className="kv">
           <div><span>Name</span>{u.name}</div>
           <div><span>Email</span>{u.email}</div>
-          <div><span>Role</span>{u.role[0] + u.role.slice(1).toLowerCase()}</div>
+          <div><span>Role</span>{roleLabel(u.role)}</div>
           <div><span>Work number</span>{u.phone ?? <span className="faint">Not set — ask an admin to add yours</span>}</div>
         </div>
       </section>

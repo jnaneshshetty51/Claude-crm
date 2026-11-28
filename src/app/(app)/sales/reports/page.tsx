@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireManager } from "@/lib/auth";
+import { requireCap } from "@/lib/auth";
 import { PageHead, Avatar } from "@/modules/sales/ui";
 import { batchReport, dailyCalls, funnelReport, rangeFor, repReport, sourceReport } from "@/modules/sales/reports";
 import { sourceLabel } from "@/modules/sales/constants";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 const RANGES = [["today", "Today"], ["7", "7 days"], ["30", "30 days"], ["90", "90 days"]] as const;
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<{ range?: string }> }) {
-  await requireManager();
+  await requireCap("seeReports");
   const { range } = await searchParams;
   const r = rangeFor(range ?? "30");
   const [reps, sources, batches, daily, funnel] = await Promise.all([repReport(r.from, r.to), sourceReport(r.from, r.to), batchReport(), dailyCalls(r.from, r.to), funnelReport(r.from, r.to)]);
@@ -80,7 +80,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </tbody></table></div>
       </section>
 
-      <div className="grid-2" style={{ gridTemplateColumns: "1.4fr 1fr" }}>
+      <div className="grid-2 cols-14">
         <section className="card" style={{ overflow: "hidden" }} aria-label="Lead sources">
           <div className="card-pad" style={{ paddingBottom: 0 }}><div className="card-title"><span>Lead sources</span><span className="faint">leads collected in period</span></div></div>
           <div className="table-wrap"><table>

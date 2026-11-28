@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { getUser, isManager } from "@/lib/auth";
+import { getUser, userCan } from "@/lib/auth";
 import { leadWhere } from "@/modules/sales/queries";
 import { sourceLabel, stageMeta } from "@/modules/sales/constants";
 import { toCsv, toXlsx } from "@/lib/spreadsheet";
@@ -11,7 +11,7 @@ const MAX = 20_000;
 /** Exports the leads matching the current Leads filters. Managers only (it is a bulk data download). */
 export async function GET(req: Request) {
   const u = await getUser();
-  if (!u || u.mustChangePassword || !isManager(u)) return new Response("Forbidden", { status: 403 });
+  if (!u || u.mustChangePassword || !userCan(u, "exportLeads")) return new Response("Forbidden", { status: 403 });
   const sp = new URL(req.url).searchParams;
   const format = sp.get("format") === "xlsx" ? "xlsx" : "csv";
   const where = leadWhere(u, { q: sp.get("q") ?? undefined, stage: sp.get("stage") ?? undefined, source: sp.get("source") ?? undefined, owner: sp.get("owner") ?? undefined, view: sp.get("view") ?? undefined, batch: sp.get("batch") ?? undefined });

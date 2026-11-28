@@ -1,8 +1,9 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireUser, isManager } from "@/lib/auth";
+import { requireCap, isManager, userCan } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageHead } from "@/modules/sales/ui";
+import { taskScope } from "@/modules/sales/queries";
 import { addDays, startOfDay } from "@/lib/tz";
 import { dateTime, timeOnly, shortDate } from "@/lib/format";
 import { Icon } from "@/components/Icon";
@@ -12,12 +13,11 @@ export const dynamic = "force-dynamic";
 
 /** Everything booked with leads — meetings and onboarding calls — in the order they happen. */
 export default async function MeetingsPage() {
-  const user = await requireUser();
-  const mine = isManager(user) ? { archivedAt: null } : { archivedAt: null, ownerId: user.id };
+  const user = await requireCap("workLeads");
   const tasks = await db.task.findMany({
-    where: { kind: { in: ["MEETING", "ONBOARDING"] }, doneAt: null, lead: mine },
+    where: { kind: { in: ["MEETING", "ONBOARDING"] }, doneAt: null, ...taskScope(user) },
     orderBy: { dueAt: "asc" }, take: 300,
-    include: { lead: { select: { id: true, name: true, company: true, phone: true, owner: { select: { name: true } } } } },
+    include: { assignee: { select: { name: true } }, lead: { select: { id: true, name: true, company: true, phone: true, owner: { select: { name: true } } } } },
   });
   const now = new Date(), sod = startOfDay(), tomorrow = addDays(sod, 1), dayAfter = addDays(sod, 2), week = addDays(sod, 8);
   const groups = [
@@ -39,7 +39,7 @@ export default async function MeetingsPage() {
               <Link key={t.id} href={`/sales/leads/${t.lead.id}`} className="list-row">
                 <span className="tl-icon call"><Icon name={t.kind === "MEETING" ? "users" : "check"} size={15} /></span>
                 <span className="grow"><b style={{ fontWeight: 500 }}>{t.lead.name}</b> <span className="muted">· {t.kind === "MEETING" ? "Meeting" : "Onboarding call"}</span>
-                  <div className="muted ellip" style={{ fontSize: 12 }}>{[t.lead.company, isManager(user) ? t.lead.owner?.name : null].filter(Boolean).join(" · ")}</div></span>
+                  <div className="muted ellip" style={{ fontSize: 12 }}>{[t.lead.company, t.assignee ? `with ${t.assignee.name}` : null, t.assignee?.name !== t.lead.owner?.name && t.lead.owner ? `lead: ${t.lead.owner.name}` : null].filter(Boolean).join(" · ")}</div></span>
                 <span className="num muted" style={{ textAlign: "right", fontSize: 13 }}>{g.title === "Today" ? timeOnly(t.dueAt) : g.tone ? dateTime(t.dueAt) : `${shortDate(t.dueAt)} · ${timeOnly(t.dueAt)}`}</span>
               </Link>
             ))}

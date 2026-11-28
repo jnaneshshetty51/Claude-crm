@@ -15,13 +15,14 @@ Single organisation, role-based (no multi-tenancy yet). Web app first.
 | **Call queue** | Per rep, in order: due follow-ups → new leads (high priority, longest-waiting first) → retries of unanswered calls after N hours (up to M attempts). One-click outcomes, `1–8` keyboard shortcuts, follow-up presets, suggested next stage, `Ctrl+Enter` to save & move on. |
 | **WhatsApp** | Template composer with merge fields. *Open in WhatsApp Web* (prefilled, logged) **or** link the rep's own number (QR) and send from the CRM; replies from known leads land on the timeline; `STOP` marks do-not-contact. |
 | **Email** | Templates + SMTP send (Reply-To is the rep, logged on the lead) or open in the rep's mail app. |
+| **Role dashboards** | Each role lands on its own dashboard: team targets & scoreboard (manager), lead pool & fair distribution (lead manager), my day with targets (rep), my schedule (onboarding), payment verification queue (finance), system health (admin). Managers can **view as** anyone. |
 | **Sales process** | New → Contacted → Qualified → **Meeting → Onboarding → Payment → Paid**. Each stage asks for what it needs (meeting time, onboarding time, payment details, lost reason). Meetings agenda with reminders, payments with instalments, manager void. See **[docs/PROCESS.md](docs/PROCESS.md)**. |
 | **Leads & pipeline** | Search, saved views (untouched, overdue, no contact 7d, stuck 7d+, high priority, unassigned, archived), drag-and-drop board, lead timeline, follow-up tasks, reminders, notifications, export to XLSX/CSV. |
 | **Reports & payments** | Conversion funnel, rep performance, source quality and revenue, batch performance, calls per day, payments received / awaiting payment, CSV exports. Revenue = money actually received. |
 | **Admin** | People, roles, work numbers, password reset, settings (sources, lost reasons, retry rules, default country code), audit log. |
 
-Roles: **Rep** sees and edits only their own leads. **Manager** sees everything, imports, assigns, reports.
-**Admin** also manages people, settings and the audit log. Enforced on the server for every query and action.
+Six roles — **Admin, Sales Manager, Lead Manager, Sales Rep, Onboarding Specialist, Finance** — each with its own dashboard,
+menu and permissions, enforced on the server for every query and action. See **[docs/ROLES.md](docs/ROLES.md)**.
 
 ## Run it locally
 
@@ -33,7 +34,7 @@ npm run db:seed                   # optional demo data (refuses to run in produc
 npm run dev                       # http://localhost:3000
 ```
 
-Demo logins (after seeding; password `password123`): `admin@crm.test`, `manager@crm.test`, `sam@crm.test`.
+Demo logins (after seeding; password `password123`): `admin@`, `manager@`, `leadmgr@`, `sam@`, `jordan@`, `onboarding@`, `finance@` — all `@crm.test`.
 
 WhatsApp locally without a phone: `WHATSAPP_FAKE=1 npm run worker` simulates pairing, sending and replies.
 

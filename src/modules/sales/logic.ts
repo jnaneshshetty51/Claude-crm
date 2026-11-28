@@ -43,3 +43,20 @@ export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? "";
 
 /** Whole days a lead has sat in its current stage. */
 export const daysInStage = (since: Date | string, now = new Date()) => Math.floor((now.getTime() - new Date(since).getTime()) / 86_400_000);
+
+/**
+ * Deal `count` new leads to people so everyone ends up with the same amount waiting:
+ * each lead goes to whoever currently has the fewest. Ties go to the earlier person in the list.
+ */
+export function balancedDeal(count: number, people: { id: string; load: number }[]): string[] {
+  if (!people.length) return [];
+  const load = new Map(people.map((p) => [p.id, p.load]));
+  const out: string[] = [];
+  for (let i = 0; i < count; i++) {
+    let best = people[0].id;
+    for (const p of people) if ((load.get(p.id) ?? 0) < (load.get(best) ?? 0)) best = p.id;
+    out.push(best);
+    load.set(best, (load.get(best) ?? 0) + 1);
+  }
+  return out;
+}

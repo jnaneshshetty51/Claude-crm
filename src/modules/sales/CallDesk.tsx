@@ -127,7 +127,7 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
                   <button className="desk-item" aria-current={q.lead.id === lead.id} onClick={() => setActiveId(q.lead.id)}>
                     <span className="grow"><b className="ellip" style={{ display: "block", fontWeight: 500 }}>{q.lead.name}</b>
                       <span className="muted ellip" style={{ display: "block", fontSize: 12 }}>{q.lead.company ?? q.lead.city ?? sourceLabel(q.lead.source)}</span></span>
-                    <span className={`desk-tag ${REASON[q.reason].tone}`}>{q.reason === "DUE" && q.lead.nextFollowUpAt ? relTime(q.lead.nextFollowUpAt) : REASON[q.reason].label}</span>
+                    <span className={`desk-tag ${REASON[q.reason].tone}`} suppressHydrationWarning>{q.reason === "DUE" && q.lead.nextFollowUpAt ? relTime(q.lead.nextFollowUpAt) : REASON[q.reason].label}</span>
                   </button>
                 </li>
               ))}
@@ -155,7 +155,7 @@ export function CallDesk({ items, stats }: { items: QueueItem[]; stats: { callsT
             {lead.activities.length > 0 && (
               <div className="desk-recent">
                 {lead.activities.map((a) => (
-                  <div key={a.id}><span className="faint">{relTime(a.createdAt, new Date(nowMs))}</span>{" "}
+                  <div key={a.id}><span className="faint" suppressHydrationWarning>{relTime(a.createdAt, new Date(nowMs))}</span>{" "}
                     <b style={{ fontWeight: 500 }}>{a.type === "CALL" ? `Call · ${outcomeMeta(a.outcome)?.label ?? ""}` : a.type === "STAGE_CHANGE" ? "Stage changed" : a.type === "NOTE" ? "Note" : a.type === "CREATED" ? "Added" : a.type.toLowerCase()}</b>
                     {a.body && a.type !== "STAGE_CHANGE" && <span className="muted"> — {a.body.slice(0, 120)}</span>}</div>
                 ))}

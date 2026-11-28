@@ -6,13 +6,14 @@ import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { emailConfigured, sendMail } from "@/lib/email";
 import { waDigits } from "@/lib/phone";
-import { requireUser, isManager } from "@/lib/auth";
-import { fail, loadLead, refresh, type Result } from "./server";
+import { requireUser, isManager, userCan } from "@/lib/auth";
+import { NOT_ALLOWED, fail, loadLead, refresh, type Result } from "./server";
 
 const DAILY_CAP = Number(process.env.WA_DAILY_CAP || 200);
 
 async function sendableLead(leadId: string) {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return { user, lead: null, error: NOT_ALLOWED };
   const lead = await loadLead(user, leadId);
   if (!lead) return { user, lead: null, error: "Lead not found" as const };
   if (lead.doNotContact) return { user, lead, error: "This lead has opted out of contact." as const };
@@ -76,6 +77,7 @@ export async function queueWhatsApp(leadId: string, body: string): Promise<Resul
 
 export async function setDoNotContact(leadId: string, value: boolean): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const lead = await loadLead(user, leadId);
   if (!lead) return fail("Lead not found");
   await db.lead.update({ where: { id: leadId }, data: { doNotContact: value } });

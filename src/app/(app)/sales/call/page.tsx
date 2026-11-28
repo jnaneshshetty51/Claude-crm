@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth";
+import { requireCap, userCan } from "@/lib/auth";
 import { getSettings } from "@/lib/settings";
 import { callQueue } from "@/modules/sales/queries";
 import { CallDesk, type QueueItem } from "@/modules/sales/CallDesk";
@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Call queue" };
 export const dynamic = "force-dynamic";
 
 export default async function CallPage() {
-  const user = await requireUser();
+  const user = await requireCap("callQueue");
   const org = await getSettings();
   const q = await callQueue(user, org);
   const items: QueueItem[] = q.items.map(({ reason, lead: l }) => ({

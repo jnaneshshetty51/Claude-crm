@@ -1,14 +1,24 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { isManager, type SessionUser } from "@/lib/auth";
+import { isManager, userCan, type SessionUser } from "@/lib/auth";
+import { canSeeLead } from "./server";
 import { addDays, startOfDay } from "@/lib/tz";
 import { CONNECTED_OUTCOMES, OPEN_STAGES, STAGES } from "./constants";
 import { paymentScope } from "./payments";
 import type { OrgSettings } from "@/lib/settings";
 
 /** Every lead query goes through this: reps see only their own leads, archived leads are hidden. */
-export const leadScope = (u: SessionUser): Prisma.LeadWhereInput => ({ archivedAt: null, ...(isManager(u) ? {} : { ownerId: u.id }) });
+export const leadScope = (u: SessionUser): Prisma.LeadWhereInput => {
+  if (userCan(u, "seeAllLeads")) return { archivedAt: null };
+  if (u.role === "FINANCE") return { archivedAt: null, payments: { some: { voidedAt: null } } };
+  // reps & onboarding: their own leads, plus leads where they were given a meeting / onboarding call
+  return { archivedAt: null, OR: [{ ownerId: u.id }, { tasks: { some: { assigneeId: u.id, kind: { in: ["MEETING", "ONBOARDING"] } } } }] };
+};
+
+/** Follow-ups, meetings and onboarding calls this person is responsible for (managers: everyone's). */
+export const taskScope = (u: SessionUser): Prisma.TaskWhereInput =>
+  isManager(u) ? { lead: { archivedAt: null } } : { lead: { archivedAt: null }, OR: [{ assigneeId: u.id }, { lead: { ownerId: u.id } }] };
 
 export const PAGE_SIZE = 25;
 const PRIORITY_RANK: Record<string, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
@@ -39,12 +49,12 @@ export function leadWhere(u: SessionUser, f: LeadFilters): Prisma.LeadWhereInput
   if (f.source) where.source = f.source;
   if (f.batch) where.batchId = f.batch;
   if (f.owner === "none") where.ownerId = null;
-  else if (f.owner && isManager(u)) where.ownerId = f.owner;
+  else if (f.owner && userCan(u, "seeAllLeads")) where.ownerId = f.owner;
   const now = new Date();
   if (f.view === "overdue") and.push({ nextFollowUpAt: { lt: now }, stage: { in: OPEN_STAGES } });
   if (f.view === "untouched") and.push({ stage: "NEW", lastContactAt: null });
   if (f.view === "stale") and.push({ stage: { in: OPEN_STAGES }, OR: [{ lastContactAt: null }, { lastContactAt: { lt: new Date(now.getTime() - 7 * 86_400_000) } }] });
-  if (f.view === "unassigned" && isManager(u)) where.ownerId = null;
+  if (f.view === "unassigned" && userCan(u, "seeAllLeads")) where.ownerId = null;
   if (f.view === "stuck") and.push({ stage: { in: ["QUALIFIED", "MEETING", "ONBOARDING", "PAYMENT"] }, stageChangedAt: { lt: new Date(now.getTime() - 7 * 86_400_000) } });
   if (f.view === "hot") and.push({ priority: "HIGH", stage: { in: OPEN_STAGES } });
   if (f.view === "archived" && isManager(u)) where.archivedAt = { not: null };
@@ -67,7 +77,7 @@ export async function listLeads(u: SessionUser, f: LeadFilters) {
 
 export async function pipelineLeads(u: SessionUser, owner?: string) {
   const where: Prisma.LeadWhereInput = { ...leadScope(u) };
-  if (owner && isManager(u)) where.ownerId = owner;
+  if (owner && userCan(u, "seeAllLeads")) where.ownerId = owner;
   const since = new Date(Date.now() - 30 * 86_400_000);
   const leads = await db.lead.findMany({
     where: { ...where, OR: [{ stage: { in: OPEN_STAGES } }, { closedAt: { gte: since } }] },
@@ -79,25 +89,28 @@ export async function pipelineLeads(u: SessionUser, owner?: string) {
 }
 
 export async function leadDetail(u: SessionUser, id: string) {
-  const lead = await db.lead.findFirst({
-    where: { id, ...(isManager(u) ? {} : { ownerId: u.id, archivedAt: null }) },
+  const lead = await db.lead.findUnique({
+    where: { id },
     include: {
       owner: { select: { id: true, name: true } },
       batch: { select: { id: true, name: true } },
       activities: { orderBy: { createdAt: "desc" }, take: 150, include: { user: { select: { name: true } } } },
-      tasks: { orderBy: [{ doneAt: "asc" }, { dueAt: "asc" }] },
-      payments: { orderBy: { paidAt: "desc" }, include: { recordedBy: { select: { name: true } } } },
+      tasks: { orderBy: [{ doneAt: "asc" }, { dueAt: "asc" }], include: { assignee: { select: { id: true, name: true } } } },
+      payments: { orderBy: { paidAt: "desc" }, include: { recordedBy: { select: { name: true } }, verifiedBy: { select: { name: true } } } },
     },
   });
+  if (!lead || !(await canSeeLead(u, lead))) return null;
+  if (lead.archivedAt && !isManager(u)) return null;
   return lead;
 }
 
+/** People who can own leads / take meetings (the "assign to" lists). */
 export function listUsers() {
-  return db.user.findMany({ where: { active: true }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } });
+  return db.user.findMany({ where: { active: true, role: { in: ["ADMIN", "MANAGER", "REP", "ONBOARDING"] } }, orderBy: { name: "asc" }, select: { id: true, name: true, role: true } });
 }
 
 export async function followUps(u: SessionUser) {
-  const mine: Prisma.TaskWhereInput = isManager(u) ? { lead: { archivedAt: null } } : { lead: { ownerId: u.id, archivedAt: null } };
+  const mine = taskScope(u);
   const include = { lead: { select: { id: true, name: true, company: true, phone: true, stage: true } }, assignee: { select: { name: true } } } as const;
   const [open, doneRecent] = await Promise.all([
     db.task.findMany({ where: { doneAt: null, ...mine }, orderBy: { dueAt: "asc" }, take: 400, include }),
@@ -108,7 +121,7 @@ export async function followUps(u: SessionUser) {
 
 export async function dashboard(u: SessionUser, range: 7 | 30 | 90) {
   const scope = leadScope(u);
-  const taskScope: Prisma.TaskWhereInput = isManager(u) ? { lead: { archivedAt: null } } : { lead: { ownerId: u.id, archivedAt: null } };
+  const tScope = taskScope(u);
   const since = new Date(Date.now() - range * 86_400_000);
   const prevSince = new Date(since.getTime() - range * 86_400_000);
   const actScope: Prisma.ActivityWhereInput = isManager(u) ? {} : { userId: u.id };
@@ -127,10 +140,10 @@ export async function dashboard(u: SessionUser, range: 7 | 30 | 90) {
     db.activity.count({ where: { ...actScope, type: "CALL", createdAt: { gte: since } } }),
     db.activity.count({ where: { ...actScope, type: "CALL", outcome: { in: CONNECTED_OUTCOMES }, createdAt: { gte: since } } }),
     db.task.findMany({
-      where: { doneAt: null, dueAt: { gte: sod, lt: dayEnd }, ...taskScope },
+      where: { doneAt: null, dueAt: { gte: sod, lt: dayEnd }, ...tScope },
       orderBy: { dueAt: "asc" }, take: 8, include: { lead: { select: { id: true, name: true, company: true } } },
     }),
-    db.task.count({ where: { doneAt: null, dueAt: { lt: sod }, ...taskScope } }),
+    db.task.count({ where: { doneAt: null, dueAt: { lt: sod }, ...tScope } }),
     db.lead.groupBy({ by: ["source"], where: { ...scope, createdAt: { gte: since } }, _count: true }),
     db.activity.findMany({
       where: { lead: scope, type: { in: ["CALL", "STAGE_CHANGE", "NOTE", "EMAIL", "WHATSAPP"] } }, orderBy: { createdAt: "desc" }, take: 8,
@@ -141,7 +154,7 @@ export async function dashboard(u: SessionUser, range: 7 | 30 | 90) {
       : Promise.resolve([]),
     db.lead.count({ where: { ...scope, stage: "NEW", lastContactAt: null } }),
     db.lead.count({ where: { ...scope, stage: "WON", closedAt: { gte: since } } }),
-    db.task.count({ where: { ...taskScope, doneAt: null, kind: { in: ["MEETING", "ONBOARDING"] }, dueAt: { gte: sod, lt: dayEnd } } }),
+    db.task.count({ where: { ...tScope, doneAt: null, kind: { in: ["MEETING", "ONBOARDING"] }, dueAt: { gte: sod, lt: dayEnd } } }),
     db.lead.aggregate({ where: { ...scope, stage: "PAYMENT" }, _count: true, _sum: { value: true } }),
   ]);
 

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser, isManager } from "@/lib/auth";
+import { requireCap, isManager, userCan } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { PageHead, Avatar } from "@/modules/sales/ui";
 import { WhatsAppLink } from "@/modules/sales/WhatsAppLink";
@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "WhatsApp" };
 export const dynamic = "force-dynamic";
 
 export default async function WhatsAppPage() {
-  const user = await requireUser();
+  const user = await requireCap("workLeads");
   const [mine, beat, team] = await Promise.all([
     db.waSession.findUnique({ where: { userId: user.id } }),
     db.setting.findUnique({ where: { key: "wa_worker" } }),

@@ -1,4 +1,4 @@
-import { getUser, isManager } from "@/lib/auth";
+import { getUser, userCan } from "@/lib/auth";
 import { rangeFor, repReport } from "@/modules/sales/reports";
 import { toCsv } from "@/lib/spreadsheet";
 
@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   const u = await getUser();
-  if (!u || u.mustChangePassword || !isManager(u)) return new Response("Forbidden", { status: 403 });
+  if (!u || u.mustChangePassword || !userCan(u, "seeReports")) return new Response("Forbidden", { status: 403 });
   const r = rangeFor(new URL(req.url).searchParams.get("range") ?? "30");
   const reps = await repReport(r.from, r.to);
   const csv = toCsv([

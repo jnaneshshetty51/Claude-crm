@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth";
+import { requireCap, userCan } from "@/lib/auth";
 import { followUps } from "@/modules/sales/queries";
 import { PageHead } from "@/modules/sales/ui";
 import { TaskCheck } from "@/modules/sales/LeadPanels";
@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 type T = Awaited<ReturnType<typeof followUps>>["open"][number];
 
 export default async function FollowUpsPage() {
-  const user = await requireUser();
+  const user = await requireCap("workLeads");
   const { open, doneRecent } = await followUps(user);
   const sod = startOfDay();
   const eod = addDays(sod, 1);

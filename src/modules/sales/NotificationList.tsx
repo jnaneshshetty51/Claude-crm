@@ -26,7 +26,7 @@ export function NotificationList({ items }: { items: N[] }) {
             onClick={() => start(async () => { if (!n.read) await markRead(n.id); if (n.href) router.push(n.href); else router.refresh(); })}>
             <span className="dot" style={{ "--c": n.read ? "transparent" : "var(--accent)" } as React.CSSProperties} />
             <span className="grow"><b style={{ fontWeight: n.read ? 400 : 600 }}>{n.title}</b>{n.body && <span className="muted"> · {n.body}</span>}</span>
-            <span className="faint" style={{ fontSize: 12 }}>{relTime(n.createdAt)}</span>
+            <span className="faint" style={{ fontSize: 12 }} suppressHydrationWarning>{relTime(n.createdAt)}</span>
           </div>
         ))}
       </div>

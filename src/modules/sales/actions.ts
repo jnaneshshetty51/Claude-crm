@@ -8,9 +8,9 @@ import { notify } from "@/lib/notify";
 import { getSettings } from "@/lib/settings";
 import { normalizePhone } from "@/lib/phone";
 import { zonedToUtc } from "@/lib/tz";
-import { requireUser, isManager } from "@/lib/auth";
+import { requireUser, isManager, userCan } from "@/lib/auth";
 import { STAGE_KEYS, PRIORITIES, CALL_OUTCOMES, PIPELINE, SESSION_KINDS, SESSION_OUTCOMES, type SessionKind } from "./constants";
-import { buildStageChange, fail, loadLead, parsePayment, refresh, syncNextFollowUp, type RawDetails, type RawPayment, type Result } from "./server";
+import { NOT_ALLOWED, buildStageChange, validAssignee, fail, loadLead, parsePayment, refresh, syncNextFollowUp, type RawDetails, type RawPayment, type Result } from "./server";
 import { isClosed } from "./logic";
 
 const str = (max: number) => z.string().trim().max(max);
@@ -39,6 +39,7 @@ async function findDuplicate(email?: string, phone?: string | null, excludeId?: 
 
 export async function createLead(_: unknown, fd: FormData): Promise<Result<{ id: string }>> {
   const user = await requireUser();
+  if (!userCan(user, "editLeads")) return fail(NOT_ALLOWED);
   const parsed = leadSchema.safeParse(Object.fromEntries(fd));
   if (!parsed.success) return fail(parsed.error.issues[0].message);
   const d = parsed.data;
@@ -49,20 +50,21 @@ export async function createLead(_: unknown, fd: FormData): Promise<Result<{ id:
     const dup = await findDuplicate(d.email, phone);
     if (dup) return fail(`Looks like a duplicate of “${dup.name}”. Submit again to add it anyway.`);
   }
-  const ownerId = isManager(user) ? d.ownerId || user.id : user.id;
+  const ownerId = userCan(user, "assignLeads") ? d.ownerId || (userCan(user, "ownLeads") ? user.id : null) : user.id;
   const lead = await db.lead.create({
     data: {
       ...d, email: d.email?.toLowerCase(), phone, ownerId, assignedAt: new Date(),
       activities: { create: { type: "CREATED", userId: user.id, body: `Lead added · ${d.source}` } },
     },
   });
-  if (ownerId !== user.id) await notify(ownerId, { type: "ASSIGNED", title: "New lead assigned", body: lead.name, href: `/sales/leads/${lead.id}` });
+  if (ownerId && ownerId !== user.id) await notify(ownerId, { type: "ASSIGNED", title: "New lead assigned", body: lead.name, href: `/sales/leads/${lead.id}` });
   refresh();
   return { ok: true, id: lead.id };
 }
 
 export async function updateLead(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "editLeads")) return fail(NOT_ALLOWED);
   const id = String(fd.get("id") ?? "");
   const lead = await loadLead(user, id);
   if (!lead) return fail("Lead not found");
@@ -72,7 +74,7 @@ export async function updateLead(_: unknown, fd: FormData): Promise<Result> {
   const org = await getSettings();
   const phone = d.phone ? normalizePhone(d.phone, org.defaultCountryCode) : null;
   if (d.phone && !phone) return fail("That phone number doesn’t look right");
-  const ownerId = isManager(user) ? d.ownerId ?? null : lead.ownerId;
+  const ownerId = userCan(user, "assignLeads") ? d.ownerId ?? null : lead.ownerId;
   await db.lead.update({
     where: { id },
     data: {
@@ -91,10 +93,11 @@ export async function updateLead(_: unknown, fd: FormData): Promise<Result> {
 /** Moves a lead to a stage. `details` carries what that stage needs (meeting time, onboarding time, payment, lost reason). */
 export async function changeStage(id: string, stage: string, details?: RawDetails): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const lead = await loadLead(user, id);
   if (!lead) return fail("Lead not found");
   if (lead.stage === stage && !details?.meetingAt && !details?.onboardingAt) return { ok: true };
-  const built = buildStageChange(user, lead, stage, details);
+  const built = buildStageChange(user, lead, stage, details && { ...details, assigneeId: await validAssignee(details.assigneeId) });
   if ("error" in built) return fail(built.error);
   await db.$transaction(built.ops);
   await built.after();
@@ -106,7 +109,7 @@ export async function changeStage(id: string, stage: string, details?: RawDetail
 function detailsFromForm(fd: FormData): RawDetails {
   const g = (k: string) => String(fd.get(k) ?? "").trim() || undefined;
   const payment: RawPayment | undefined = g("pay_amount") ? { amount: g("pay_amount"), mode: g("pay_mode"), reference: g("pay_reference"), paidAt: g("pay_paidAt"), note: g("pay_note") } : undefined;
-  return { lostReason: g("lostReason"), meetingAt: g("meetingAt"), onboardingAt: g("onboardingAt"), payment };
+  return { lostReason: g("lostReason"), meetingAt: g("meetingAt"), onboardingAt: g("onboardingAt"), payment, assigneeId: g("assigneeId") };
 }
 
 const callSchema = z.object({
@@ -122,6 +125,7 @@ const callSchema = z.object({
 
 export async function logCall(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const parsed = callSchema.safeParse(Object.fromEntries(fd));
   if (!parsed.success) return fail("Choose a call outcome");
   const d = parsed.data;
@@ -134,6 +138,7 @@ export async function logCall(_: unknown, fd: FormData): Promise<Result> {
     if (!followUp) return fail("Invalid follow-up date");
   }
   const details = detailsFromForm(fd);
+  details.assigneeId = await validAssignee(details.assigneeId);
   const target = d.stage ?? lead.stage;
   const stageMoves = target !== lead.stage || !!details.meetingAt || !!details.onboardingAt;
   if (isClosed(target) || isClosed(lead.stage)) followUp = undefined;
@@ -167,6 +172,7 @@ const rankOf = (stage: string) => PIPELINE.indexOf(stage as never);
 /** Books (or re-books) a meeting / onboarding call. Moves the lead up to that stage if it is earlier in the process. */
 export async function scheduleSession(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const kind = sessionKind(fd.get("kind"));
   const at = String(fd.get("at") ?? "");
   if (!kind) return fail("Choose meeting or onboarding call");
@@ -175,7 +181,8 @@ export async function scheduleSession(_: unknown, fd: FormData): Promise<Result>
   if (isClosed(lead.stage)) return fail("This lead is closed");
   const kindStage = SESSION_KINDS.find((k) => k.key === kind)!.stage;
   const target = rankOf(lead.stage) < rankOf(kindStage) ? kindStage : lead.stage;
-  const built = buildStageChange(user, lead, target, kind === "MEETING" ? { meetingAt: at } : { onboardingAt: at });
+  const assigneeId = await validAssignee(String(fd.get("assigneeId") ?? "") || undefined);
+  const built = buildStageChange(user, lead, target, kind === "MEETING" ? { meetingAt: at, assigneeId } : { onboardingAt: at, assigneeId });
   if ("error" in built) return fail(built.error);
   await db.$transaction(built.ops);
   await built.after();
@@ -186,6 +193,7 @@ export async function scheduleSession(_: unknown, fd: FormData): Promise<Result>
 /** Records how a meeting / onboarding call went and moves the lead on accordingly. */
 export async function logSession(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const kind = sessionKind(fd.get("kind"));
   if (!kind) return fail("Choose meeting or onboarding call");
   const lead = await loadLead(user, String(fd.get("leadId") ?? ""));
@@ -196,6 +204,7 @@ export async function logSession(_: unknown, fd: FormData): Promise<Result> {
   const notes = String(fd.get("notes") ?? "").trim().slice(0, 2000) || null;
   const nextAt = String(fd.get("nextAt") ?? "").trim();
   const details = detailsFromForm(fd);
+  const assigneeId = await validAssignee(details.assigneeId);
   const now = new Date();
   const kindStage = SESSION_KINDS.find((k) => k.key === kind)!.stage;
 
@@ -205,14 +214,14 @@ export async function logSession(_: unknown, fd: FormData): Promise<Result> {
     db.task.updateMany({ where: { leadId: lead.id, kind, doneAt: null }, data: { doneAt: now } }),
   ];
 
-  let target = lead.stage, raw: RawDetails = { lostReason: details.lostReason };
+  let target = lead.stage, raw: RawDetails = { lostReason: details.lostReason, assigneeId };
   if (outcome.reschedule) {
     if (!nextAt) return fail("Pick the new date and time");
     target = rankOf(lead.stage) < rankOf(kindStage) ? kindStage : lead.stage;
-    raw = kind === "MEETING" ? { meetingAt: nextAt } : { onboardingAt: nextAt };
+    raw = kind === "MEETING" ? { meetingAt: nextAt, assigneeId } : { onboardingAt: nextAt, assigneeId };
   } else if (outcome.suggest) {
     target = outcome.suggest;
-    if (outcome.suggest === "ONBOARDING") { if (!nextAt) return fail("When is the onboarding call?"); raw = { onboardingAt: nextAt }; }
+    if (outcome.suggest === "ONBOARDING") { if (!nextAt) return fail("When is the onboarding call?"); raw = { onboardingAt: nextAt, assigneeId }; }
   }
   const followUpAt = !outcome.reschedule && !outcome.suggest && nextAt ? zonedToUtc(nextAt) : null;
   const extra = followUpAt ? [...logOps, db.task.create({ data: { leadId: lead.id, assigneeId: lead.ownerId ?? user.id, title: "Follow up", dueAt: followUpAt } })] : logOps;
@@ -234,6 +243,7 @@ export async function logSession(_: unknown, fd: FormData): Promise<Result> {
 /** Records money received. From any open stage this closes the deal as Paid; on a Paid lead it adds another instalment. */
 export async function recordPayment(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const lead = await loadLead(user, String(fd.get("leadId") ?? ""));
   if (!lead) return fail("Lead not found");
   if (lead.stage === "LOST") return fail("Reopen this lead before recording a payment");
@@ -278,6 +288,7 @@ export async function voidPayment(id: string, reason: string): Promise<Result> {
 
 export async function addNote(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const leadId = String(fd.get("leadId") ?? "");
   const body = String(fd.get("body") ?? "").trim().slice(0, 4000);
   if (!body) return fail("Write something first");
@@ -290,6 +301,7 @@ export async function addNote(_: unknown, fd: FormData): Promise<Result> {
 
 export async function createTask(_: unknown, fd: FormData): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const leadId = String(fd.get("leadId") ?? "");
   const title = String(fd.get("title") ?? "").trim().slice(0, 160) || "Follow up";
   const due = zonedToUtc(String(fd.get("dueAt") ?? ""));
@@ -305,9 +317,10 @@ export async function createTask(_: unknown, fd: FormData): Promise<Result> {
 
 export async function toggleTask(id: string, done: boolean): Promise<Result> {
   const user = await requireUser();
+  if (!userCan(user, "workLeads")) return fail(NOT_ALLOWED);
   const task = await db.task.findUnique({ where: { id }, include: { lead: true } });
   if (!task) return fail("Task not found");
-  if (!isManager(user) && task.lead.ownerId !== user.id) return fail("Not allowed");
+  if (!isManager(user) && task.lead.ownerId !== user.id && task.assigneeId !== user.id) return fail("Not allowed");
   await db.task.update({ where: { id }, data: { doneAt: done ? new Date() : null } });
   await syncNextFollowUp(task.leadId);
   refresh();

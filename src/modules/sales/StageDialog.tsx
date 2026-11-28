@@ -20,7 +20,7 @@ export function StageDialog({ lead, stage, onClose, onDone }: { lead: StageLead;
     setError(null);
     const g = (k: string) => String(fd.get(k) ?? "").trim() || undefined;
     const details: RawDetails = {
-      lostReason: g("lostReason"), meetingAt: g("meetingAt"), onboardingAt: g("onboardingAt"),
+      lostReason: g("lostReason"), meetingAt: g("meetingAt"), onboardingAt: g("onboardingAt"), assigneeId: g("assigneeId"),
       payment: g("pay_amount") ? { amount: g("pay_amount"), mode: g("pay_mode"), reference: g("pay_reference"), paidAt: g("pay_paidAt"), note: g("pay_note") } : undefined,
     };
     start(async () => {
