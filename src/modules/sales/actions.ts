@@ -141,21 +141,24 @@ export async function logCall(_: unknown, fd: FormData): Promise<Result> {
   const closed = newStage === "WON" || newStage === "LOST";
   if (followUp && (closed || lead.stage === "WON" || lead.stage === "LOST")) followUp = undefined;
 
+  const now = new Date();
   const ops = [
     db.activity.create({ data: { leadId: lead.id, userId: user.id, type: "CALL", outcome: d.outcome, durationMin: d.durationMin, body: d.notes } }),
     db.lead.update({
       where: { id: lead.id },
       data: {
-        lastContactAt: new Date(), callAttempts: { increment: 1 },
-        ...(newStage ? { stage: newStage, closedAt: closed ? new Date() : null, lostReason: newStage === "LOST" ? d.lostReason : null } : {}),
-        ...(closed ? { nextFollowUpAt: null } : followUp ? { nextFollowUpAt: followUp } : {}),
+        lastContactAt: now, callAttempts: { increment: 1 }, lastCallOutcome: d.outcome,
+        ...(newStage ? { stage: newStage, closedAt: closed ? now : null, lostReason: newStage === "LOST" ? d.lostReason : null } : {}),
       },
     }),
+    // acting on a lead completes the follow-ups that were due; the next one is recomputed below
+    db.task.updateMany({ where: { leadId: lead.id, doneAt: null, dueAt: { lte: now } }, data: { doneAt: now } }),
     ...(newStage ? [db.activity.create({ data: { leadId: lead.id, userId: user.id, type: "STAGE_CHANGE", body: `${lead.stage}→${newStage}${newStage === "LOST" ? `|${d.lostReason}` : ""}` } })] : []),
     ...(followUp ? [db.task.create({ data: { leadId: lead.id, assigneeId: lead.ownerId ?? user.id, title: d.followUpTitle || "Follow up", dueAt: followUp } })] : []),
-    ...(closed ? [db.task.updateMany({ where: { leadId: lead.id, doneAt: null }, data: { doneAt: new Date() } })] : []),
+    ...(closed ? [db.task.updateMany({ where: { leadId: lead.id, doneAt: null }, data: { doneAt: now } })] : []),
   ];
   await db.$transaction(ops);
+  await syncNextFollowUp(lead.id);
   refresh();
   return { ok: true };
 }

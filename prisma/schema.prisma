@@ -48,6 +48,7 @@ model Lead {
   batchId        String?
   batch          ImportBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
   callAttempts   Int          @default(0)
+  lastCallOutcome String? // denormalised from the latest CALL activity; drives the call queue
   lastContactAt  DateTime?
   nextFollowUpAt DateTime?
   closedAt       DateTime?
@@ -66,6 +67,7 @@ model Lead {
   @@index([phone])
   @@index([email])
   @@index([createdAt])
+  @@index([ownerId, nextFollowUpAt])
 }
 
 model Activity {

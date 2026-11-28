@@ -8,6 +8,7 @@ import { money, relTime, shortDate } from "@/lib/format";
 import { Avatar, PageHead, StageBadge } from "@/modules/sales/ui";
 import { NewLeadButton } from "@/modules/sales/NewLeadButton";
 import { LeadFilters } from "@/modules/sales/LeadFilters";
+import { LeadsTable } from "@/modules/sales/LeadsTable";
 import { Icon } from "@/components/Icon";
 
 export const metadata: Metadata = { title: "Leads" };
@@ -41,7 +42,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       <div className="card" style={{ overflow: "hidden" }}>
         <div className="toolbar" style={{ paddingBottom: 0, borderBottom: 0 }}>
           <nav className="segmented" aria-label="Saved views" style={{ overflowX: "auto", maxWidth: "100%" }}>
-            {[...VIEWS, ...(isManager(user) ? [{ key: "archived", label: "Archived" }] : [])].map((v) => <Link key={v.key} href={viewHref(v.key)} aria-current={(sp.view ?? "") === v.key}>{v.label}</Link>)}
+            {[...VIEWS, ...(isManager(user) ? [{ key: "unassigned", label: "Unassigned" }, { key: "archived", label: "Archived" }] : [])].map((v) => <Link key={v.key} href={viewHref(v.key)} aria-current={(sp.view ?? "") === v.key}>{v.label}</Link>)}
           </nav>
         </div>
         <Suspense><LeadFilters users={users} canFilterOwner={isManager(user)} /></Suspense>
@@ -51,31 +52,14 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             {filtered ? "Try clearing a filter or searching for something else." : "Add your first lead or import a CSV to get started."}
           </div>
         ) : (
-          <div className="table-wrap">
-            <table>
-              <thead><tr><th>Lead</th><th>Stage</th><th className="hide-sm">Source</th><th>Value</th><th className="hide-sm">Owner</th><th>Next follow-up</th></tr></thead>
-              <tbody>
-                {items.map((l) => {
-                  const overdue = l.nextFollowUpAt && l.nextFollowUpAt < now && l.stage !== "WON" && l.stage !== "LOST";
-                  return (
-                    <tr key={l.id} className="rel">
-                      <td>
-                        <Link href={`/sales/leads/${l.id}`} className="row-link primary">{l.name}</Link>
-                        <div className="secondary">{l.company ?? l.email ?? l.phone ?? "—"}</div>
-                      </td>
-                      <td><StageBadge stage={l.stage} /></td>
-                      <td className="hide-sm muted">{sourceLabel(l.source)}</td>
-                      <td className="num">{l.value ? money(l.value) : <span className="faint">—</span>}</td>
-                      <td className="hide-sm"><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={l.owner?.name} />{l.owner?.name.split(" ")[0] ?? <span className="faint">Unassigned</span>}</span></td>
-                      <td className={overdue ? "overdue" : "muted"}>
-                        {l.nextFollowUpAt ? <>{overdue ? "Overdue · " : ""}{shortDate(l.nextFollowUpAt)}</> : <span className="faint">{l.lastContactAt ? `Last contact ${relTime(l.lastContactAt, now)}` : "Not contacted"}</span>}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <LeadsTable
+            canBulk={isManager(user)} total={total} users={users}
+            filters={{ q: sp.q, stage: sp.stage, source: sp.source, owner: sp.owner, view: sp.view, batch: sp.batch }}
+            rows={items.map((l) => ({
+              id: l.id, name: l.name, sub: l.company ?? l.email ?? l.phone ?? "—", stage: l.stage, source: l.source, value: l.value, owner: l.owner?.name ?? null,
+              nextFollowUpAt: l.nextFollowUpAt?.toISOString() ?? null, lastContactAt: l.lastContactAt?.toISOString() ?? null, archived: !!l.archivedAt,
+            }))}
+          />
         )}
         {pages > 1 && (
           <nav className="pager" aria-label="Pagination">

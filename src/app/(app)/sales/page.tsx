@@ -34,6 +34,14 @@ export default async function SalesHome({ searchParams }: { searchParams: Promis
         <NewLeadButton users={users} canAssign={isManager(user)} meId={user.id} />
       </PageHead>
 
+      {d.untouched > 0 && (
+        <Link href={isManager(user) ? "/sales/leads?view=untouched" : "/sales/call"} className="card card-pad" style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 16, background: "var(--accent-soft)", boxShadow: "none" }}>
+          <span className="tl-icon call"><Icon name="phone" size={16} /></span>
+          <span className="grow"><b>{d.untouched} lead{d.untouched === 1 ? "" : "s"} waiting for a first call</b><span className="muted"> — {isManager(user) ? "review untouched leads" : "start calling"}</span></span>
+          <Icon name="chevR" size={16} />
+        </Link>
+      )}
+
       <section className="grid-kpi" aria-label="Key metrics">
         <div className="card kpi"><div className="label">New leads</div><div className="value num">{d.newLeads}</div><Delta now={d.newLeads} prev={d.prevNewLeads} /></div>
         <div className="card kpi"><div className="label">Open pipeline</div><div className="value num">{compactMoney(d.pipelineValue)}</div><span className="delta faint">{d.openCount} active leads</span></div>

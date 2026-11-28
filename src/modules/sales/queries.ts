@@ -4,11 +4,13 @@ import { db } from "@/lib/db";
 import { isManager, type SessionUser } from "@/lib/auth";
 import { addDays, startOfDay } from "@/lib/tz";
 import { OPEN_STAGES, STAGES } from "./constants";
+import type { OrgSettings } from "@/lib/settings";
 
 /** Every lead query goes through this: reps see only their own leads, archived leads are hidden. */
 export const leadScope = (u: SessionUser): Prisma.LeadWhereInput => ({ archivedAt: null, ...(isManager(u) ? {} : { ownerId: u.id }) });
 
 export const PAGE_SIZE = 25;
+const PRIORITY_RANK: Record<string, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
 
 export type LeadFilters = { q?: string; stage?: string; source?: string; owner?: string; view?: string; batch?: string; page?: number };
 
@@ -40,6 +42,7 @@ export function leadWhere(u: SessionUser, f: LeadFilters): Prisma.LeadWhereInput
   if (f.view === "overdue") and.push({ nextFollowUpAt: { lt: now }, stage: { in: OPEN_STAGES } });
   if (f.view === "untouched") and.push({ stage: "NEW", lastContactAt: null });
   if (f.view === "stale") and.push({ stage: { in: OPEN_STAGES }, OR: [{ lastContactAt: null }, { lastContactAt: { lt: new Date(now.getTime() - 7 * 86_400_000) } }] });
+  if (f.view === "unassigned" && isManager(u)) where.ownerId = null;
   if (f.view === "hot") and.push({ priority: "HIGH", stage: { in: OPEN_STAGES } });
   if (f.view === "archived" && isManager(u)) where.archivedAt = { not: null };
   if (and.length) where.AND = and;
@@ -63,12 +66,13 @@ export async function pipelineLeads(u: SessionUser, owner?: string) {
   const where: Prisma.LeadWhereInput = { ...leadScope(u) };
   if (owner && isManager(u)) where.ownerId = owner;
   const since = new Date(Date.now() - 30 * 86_400_000);
-  return db.lead.findMany({
+  const leads = await db.lead.findMany({
     where: { ...where, OR: [{ stage: { in: OPEN_STAGES } }, { closedAt: { gte: since } }] },
-    orderBy: [{ priority: "asc" }, { updatedAt: "desc" }],
+    orderBy: { updatedAt: "desc" },
     take: 600,
     include: { owner: { select: { id: true, name: true } } },
   });
+  return leads.sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]); // stable: recent first within a priority
 }
 
 export async function leadDetail(u: SessionUser, id: string) {
@@ -153,4 +157,37 @@ export async function dashboard(u: SessionUser, range: 7 | 30 | 90) {
     recent,
     leaderboard: leaderboard.map((l) => ({ name: names.find((n) => n.id === l.ownerId)?.name ?? "—", count: l._count, value: l._sum.value ?? 0 })),
   };
+}
+
+export type QueueReason = "DUE" | "NEW" | "RETRY";
+
+/**
+ * The rep's "who do I call next" list, in priority order:
+ *  1. follow-ups that are due (or overdue)
+ *  2. leads nobody has called yet — high priority first, then whoever has waited longest
+ *  3. leads that didn't pick up, once the retry delay has passed (and attempts remain)
+ * A lead that was reached but has no follow-up scheduled deliberately leaves the queue.
+ */
+export async function callQueue(u: SessionUser, org: OrgSettings) {
+  const now = new Date();
+  const mine: Prisma.LeadWhereInput = { archivedAt: null, ownerId: u.id, stage: { in: OPEN_STAGES } };
+  const retryBefore = new Date(now.getTime() - org.noAnswerRetryHours * 3_600_000);
+  const include = { activities: { orderBy: { createdAt: "desc" as const }, take: 3, include: { user: { select: { name: true } } } } };
+
+  const [due, fresh, retry, callsToday, connectedToday, remaining] = await Promise.all([
+    db.lead.findMany({ where: { ...mine, nextFollowUpAt: { lte: now } }, orderBy: { nextFollowUpAt: "asc" }, take: 60, include }),
+    db.lead.findMany({ where: { ...mine, stage: "NEW", callAttempts: 0, nextFollowUpAt: null }, orderBy: [{ assignedAt: "asc" }, { createdAt: "asc" }], take: 150, include }),
+    db.lead.findMany({
+      where: { ...mine, nextFollowUpAt: null, callAttempts: { gt: 0, lt: org.maxCallAttempts }, lastCallOutcome: { in: ["NO_ANSWER", "VOICEMAIL", "BUSY"] }, lastContactAt: { lte: retryBefore } },
+      orderBy: { lastContactAt: "asc" }, take: 80, include,
+    }),
+    db.activity.count({ where: { userId: u.id, type: "CALL", createdAt: { gte: startOfDay() } } }),
+    db.activity.count({ where: { userId: u.id, type: "CALL", outcome: { in: ["CONNECTED", "INTERESTED", "CALLBACK", "NOT_INTERESTED"] }, createdAt: { gte: startOfDay() } } }),
+    db.lead.count({ where: { ...mine, nextFollowUpAt: { gt: now } } }),
+  ]);
+  fresh.sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]); // stable: oldest-waiting stays first
+  const seen = new Set<string>();
+  const items = ([["DUE", due], ["NEW", fresh], ["RETRY", retry]] as const).flatMap(([reason, list]) =>
+    list.filter((l) => !seen.has(l.id) && !!seen.add(l.id)).map((l) => ({ reason: reason as QueueReason, lead: l })));
+  return { items, callsToday, connectedToday, scheduled: remaining, counts: { due: due.length, fresh: fresh.length, retry: retry.length } };
 }

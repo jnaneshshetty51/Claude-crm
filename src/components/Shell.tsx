@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { MODULES } from "@/modules/registry";
 import { logout } from "@/lib/auth-actions";
 import { initials } from "@/lib/format";
+import { ReminderWatcher } from "./ReminderWatcher";
 
 export function Shell({ user, orgName, unread, children }: { user: { name: string; role: string }; orgName: string; unread: number; children: React.ReactNode }) {
   const path = usePathname();
@@ -36,6 +37,7 @@ export function Shell({ user, orgName, unread, children }: { user: { name: strin
             .map((n) => (
               <Link key={n.href} href={n.href} className="nav-item" aria-current={isActive(n.href) ? "page" : undefined}>
                 <Icon name={n.icon} /> {n.label}
+                {n.href === "/sales/notifications" && unread > 0 && <span className="count-badge" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>}
               </Link>
             ))}
         </nav>
@@ -60,6 +62,7 @@ export function Shell({ user, orgName, unread, children }: { user: { name: strin
         </div>
       </aside>
       <main className="main" id="main">{children}</main>
+      <ReminderWatcher />
     </div>
   );
 }
