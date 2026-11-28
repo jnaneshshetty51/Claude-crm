@@ -1,0 +1,80 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+// SQLite for local/dev. For production switch provider to "postgresql"
+// and point DATABASE_URL at your Postgres instance.
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String     @id @default(cuid())
+  name         String
+  email        String     @unique
+  passwordHash String
+  role         String     @default("REP") // ADMIN | MANAGER | REP
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  leads        Lead[]
+  activities   Activity[]
+  tasks        Task[]
+}
+
+model Lead {
+  id           String     @id @default(cuid())
+  name         String
+  company      String?
+  email        String?
+  phone        String?
+  source       String     @default("OTHER")
+  stage        String     @default("NEW")
+  value        Int        @default(0)
+  priority     String     @default("MEDIUM") // LOW | MEDIUM | HIGH
+  lostReason   String?
+  notes        String?
+  ownerId      String?
+  owner        User?      @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  lastContactAt DateTime?
+  nextFollowUpAt DateTime?
+  closedAt     DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  activities   Activity[]
+  tasks        Task[]
+
+  @@index([stage])
+  @@index([ownerId])
+  @@index([nextFollowUpAt])
+}
+
+model Activity {
+  id          String   @id @default(cuid())
+  leadId      String
+  lead        Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  type        String   // CALL | NOTE | EMAIL | MEETING | STAGE_CHANGE | CREATED
+  outcome     String?  // for calls
+  durationMin Int?
+  body        String?
+  createdAt   DateTime @default(now())
+
+  @@index([leadId, createdAt])
+}
+
+model Task {
+  id         String    @id @default(cuid())
+  leadId     String
+  lead       Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  assigneeId String?
+  assignee   User?     @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  title      String
+  dueAt      DateTime
+  doneAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([dueAt])
+  @@index([assigneeId, doneAt])
+}

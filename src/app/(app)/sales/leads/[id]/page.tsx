@@ -1,0 +1,123 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { Metadata } from "next";
+import { requireUser, isManager } from "@/lib/auth";
+import { leadDetail, listUsers } from "@/modules/sales/queries";
+import { outcomeMeta, sourceLabel, stageMeta } from "@/modules/sales/constants";
+import { dateTime, money, relTime } from "@/lib/format";
+import { Avatar, StageBadge } from "@/modules/sales/ui";
+import { ActionPanel, LeadMenu, StageStepper, TaskCheck } from "@/modules/sales/LeadPanels";
+import { Icon } from "@/components/Icon";
+import { db } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const l = await db.lead.findUnique({ where: { id }, select: { name: true } });
+  return { title: l?.name ?? "Lead" };
+}
+
+function describe(a: { type: string; outcome: string | null; body: string | null; durationMin: number | null }) {
+  if (a.type === "CALL") {
+    const o = outcomeMeta(a.outcome);
+    return { icon: "phone", cls: "call", title: `Call · ${o?.label ?? "Logged"}`, sub: a.durationMin ? `${a.durationMin} min` : "", body: a.body };
+  }
+  if (a.type === "STAGE_CHANGE") {
+    const [move, reason] = (a.body ?? "").split("|");
+    const [from, to] = move.split("→");
+    return { icon: "swap", cls: "", title: `Moved ${stageMeta(from).label} → ${stageMeta(to).label}`, sub: "", body: reason ? `Reason: ${reason}` : null };
+  }
+  if (a.type === "NOTE") return { icon: "note", cls: "", title: "Note", sub: "", body: a.body };
+  return { icon: "spark", cls: "", title: a.body ?? "Lead created", sub: "", body: null };
+}
+
+export default async function LeadPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requireUser();
+  const { id } = await params;
+  const [lead, users] = await Promise.all([leadDetail(user, id), listUsers()]);
+  if (!lead) notFound();
+  const now = new Date();
+  const closed = lead.stage === "WON" || lead.stage === "LOST";
+  const open = lead.tasks.filter((t) => !t.doneAt);
+  const done = lead.tasks.filter((t) => t.doneAt).slice(0, 3);
+
+  return (
+    <div className="page">
+      <Link href="/sales/leads" className="link" style={{ display: "inline-flex", alignItems: "center", gap: 2, marginBottom: 14 }}><Icon name="chevL" size={15} /> Leads</Link>
+      <header className="page-head" style={{ marginBottom: 20 }}>
+        <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+          <Avatar name={lead.name} large />
+          <div>
+            <h1>{lead.name}</h1>
+            <p>{[lead.company, sourceLabel(lead.source)].filter(Boolean).join(" · ")}</p>
+          </div>
+        </div>
+        <div className="head-actions">
+          {lead.phone && <a className="btn btn-primary" href={`tel:${lead.phone}`}><Icon name="phone" size={15} /> Call</a>}
+          {lead.email && <a className="btn" href={`mailto:${lead.email}`}><Icon name="mail" size={15} /> Email</a>}
+          <LeadMenu lead={lead} users={users} canManage={isManager(user)} />
+        </div>
+      </header>
+
+      <div className="card card-pad" style={{ marginBottom: 16 }}>
+        <StageStepper id={lead.id} stage={lead.stage} />
+        {lead.stage === "LOST" && lead.lostReason && <p className="muted" style={{ marginTop: 12 }}>Lost: {lead.lostReason}</p>}
+      </div>
+
+      <div className="detail">
+        <aside style={{ display: "grid", gap: 16 }}>
+          <section className="card card-pad" aria-label="Details">
+            <div className="card-title">Details</div>
+            <div className="kv">
+              <div><span>Stage</span><StageBadge stage={lead.stage} /></div>
+              <div><span>Deal value</span><b className="num">{lead.value ? money(lead.value) : "—"}</b></div>
+              <div><span>Phone</span>{lead.phone ? <a className="link" href={`tel:${lead.phone}`}>{lead.phone}</a> : "—"}</div>
+              <div><span>Email</span>{lead.email ? <a className="link" href={`mailto:${lead.email}`}>{lead.email}</a> : "—"}</div>
+              <div><span>Owner</span><span style={{ display: "inline-flex", gap: 8, alignItems: "center", color: "var(--text)", fontSize: 14 }}><Avatar name={lead.owner?.name} />{lead.owner?.name ?? "Unassigned"}</span></div>
+              <div><span>Priority</span>{lead.priority[0] + lead.priority.slice(1).toLowerCase()}</div>
+              <div><span>Last contact</span>{lead.lastContactAt ? relTime(lead.lastContactAt, now) : "Never"}</div>
+              <div><span>Added</span>{dateTime(lead.createdAt)}</div>
+              {lead.notes && <div><span>Notes</span><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{lead.notes}</p></div>}
+            </div>
+          </section>
+
+          <section className="card card-pad" aria-label="Follow-ups">
+            <div className="card-title">Follow-ups</div>
+            {open.length === 0 && done.length === 0 && <p className="muted">None scheduled.</p>}
+            {[...open, ...done].map((t) => (
+              <div key={t.id} className="task-row">
+                <TaskCheck id={t.id} done={!!t.doneAt} label={t.title} />
+                <div className="grow">
+                  <div className={t.doneAt ? "done-text" : ""}>{t.title}</div>
+                  <div className={`num ${!t.doneAt && t.dueAt < now ? "overdue" : "muted"}`} style={{ fontSize: 12 }}>{!t.doneAt && t.dueAt < now ? "Overdue · " : ""}{dateTime(t.dueAt)}</div>
+                </div>
+              </div>
+            ))}
+          </section>
+        </aside>
+
+        <div style={{ display: "grid", gap: 16, minWidth: 0 }}>
+          <ActionPanel leadId={lead.id} stage={lead.stage} closed={closed} />
+          <section className="card card-pad" aria-label="Activity">
+            <div className="card-title">Activity</div>
+            <div className="timeline">
+              {lead.activities.map((a) => {
+                const d = describe(a);
+                return (
+                  <div key={a.id} className="tl-item">
+                    <span className={`tl-icon ${d.cls}`}><Icon name={d.icon} size={15} /></span>
+                    <div className="tl-body">
+                      <div className="h">{d.title}{d.sub && <span className="muted"> · {d.sub}</span>}</div>
+                      <div className="m">{a.user?.name ?? "System"} · {relTime(a.createdAt, now)}</div>
+                      {d.body && <p>{d.body}</p>}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
