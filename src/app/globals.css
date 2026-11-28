@@ -284,6 +284,12 @@ td.actions { position: relative; z-index: 1; }
 .wa-qr { width: 276px; height: 276px; border-radius: 18px; background: #fff; display: grid; place-items: center; box-shadow: var(--shadow-md); padding: 8px; }
 .wa-steps { display: grid; gap: 12px; padding-left: 20px; max-width: 360px; }
 
+.daychart { display: flex; align-items: flex-end; gap: 6px; height: 160px; overflow-x: auto; padding-bottom: 22px; }
+.daycol { flex: 1 0 22px; max-width: 44px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; position: relative; }
+.daybar { width: 100%; background: var(--fill); border-radius: 6px 6px 2px 2px; display: flex; align-items: flex-end; overflow: hidden; }
+.daybar i { display: block; width: 100%; background: var(--accent); }
+.daycol span { position: absolute; bottom: -20px; font-size: 10px; color: var(--text-3); white-space: nowrap; }
+
 /* ---------- Modal ---------- */
 dialog.modal { border: 0; padding: 0; border-radius: 22px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); margin: auto; overflow: hidden; }
 dialog.modal[open] { animation: pop .28s var(--ease); display: flex; flex-direction: column; }

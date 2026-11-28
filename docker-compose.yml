@@ -1,0 +1,48 @@
+# Production-style stack: Postgres + web app + WhatsApp worker.
+#   cp .env.example .env   (set SESSION_SECRET and POSTGRES_PASSWORD)
+#   docker compose up -d --build
+#   docker compose exec app npm run admin:create -- "Your Name" you@company.com "temp-password-123"
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: crm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: crm
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U crm"], interval: 5s, timeout: 5s, retries: 10 }
+
+  app:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_ORG_TIMEZONE: ${NEXT_PUBLIC_ORG_TIMEZONE:-UTC}
+        NEXT_PUBLIC_CURRENCY: ${NEXT_PUBLIC_CURRENCY:-USD}
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgresql://crm:${POSTGRES_PASSWORD}@db:5432/crm?schema=public
+      SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET in .env}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      WA_DAILY_CAP: ${WA_DAILY_CAP:-200}
+      # Set to 1 only if you serve the app over plain http on a private network (cookies then can't be Secure)
+      INSECURE_COOKIES: ${INSECURE_COOKIES:-0}
+    ports: ["3000:3000"]
+
+  whatsapp:
+    build: { context: ., dockerfile: Dockerfile.worker }
+    restart: unless-stopped
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgresql://crm:${POSTGRES_PASSWORD}@db:5432/crm?schema=public
+      WA_AUTH_DIR: /data/wa-auth
+    volumes: [wa-auth:/data/wa-auth]
+
+volumes:
+  pgdata:
+  wa-auth:

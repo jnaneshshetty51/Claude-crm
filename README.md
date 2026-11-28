@@ -1,73 +1,68 @@
 # Atlas CRM
 
-A modular CRM. Each module is built separately and plugs into a shared shell (auth, navigation, theming).
-**Module 1 — Sales** is live: lead management, call logging, pipeline, follow-ups and team reporting.
+A modular CRM for an internal team. **Module 1 — Sales** is built for a calling team: leads come in from
+spreadsheets, a manager hands them out, reps work a prioritised call queue, follow up on WhatsApp and email,
+and managers see how the team and each lead source is performing.
 
-## Quick start
+Single organisation, role-based (no multi-tenancy yet). Web app first.
+
+## What's in the Sales module
+
+| Area | Highlights |
+| --- | --- |
+| **Import** | CSV or Excel (.xlsx). Auto-matches columns, lets you fix them, keeps extra columns, dry-run review, de-duplicates by phone/email against the CRM and within the file, skip-or-fill-missing policy, error report, **undo a whole batch**. |
+| **Distribution** | While importing: one rep, **round-robin** across chosen reps, a per-row "assigned rep" column, or unassigned. Later: bulk assign/stage/archive from the Leads list. |
+| **Call queue** | Per rep, in order: due follow-ups → new leads (high priority, longest-waiting first) → retries of unanswered calls after N hours (up to M attempts). One-click outcomes, `1–8` keyboard shortcuts, follow-up presets, suggested next stage, `Ctrl+Enter` to save & move on. |
+| **WhatsApp** | Template composer with merge fields. *Open in WhatsApp Web* (prefilled, logged) **or** link the rep's own number (QR) and send from the CRM; replies from known leads land on the timeline; `STOP` marks do-not-contact. |
+| **Email** | Templates + SMTP send (Reply-To is the rep, logged on the lead) or open in the rep's mail app. |
+| **Leads & pipeline** | Search, saved views (untouched, overdue, no contact 7d, high priority, unassigned, archived), drag-and-drop board, lead timeline, follow-up tasks, reminders, notifications, export to XLSX/CSV. |
+| **Reports** | Rep performance, calls per day, source conversion, batch performance, CSV export. |
+| **Admin** | People, roles, work numbers, password reset, settings (sources, lost reasons, retry rules, default country code), audit log. |
+
+Roles: **Rep** sees and edits only their own leads. **Manager** sees everything, imports, assigns, reports.
+**Admin** also manages people, settings and the audit log. Enforced on the server for every query and action.
+
+## Run it locally
 
 ```bash
 npm install
-cp .env.example .env          # then set SESSION_SECRET (openssl rand -base64 32)
-npm run db:push               # create the SQLite database
-npm run db:seed               # optional demo data (refuses to run in production)
-npm run dev                   # http://localhost:3000
+cp .env.example .env              # set DATABASE_URL and SESSION_SECRET
+npx prisma migrate deploy         # create the schema in your Postgres
+npm run db:seed                   # optional demo data (refuses to run in production)
+npm run dev                       # http://localhost:3000
 ```
 
-Demo logins (after seeding, password `password123`): `admin@crm.test`, `manager@crm.test`, `sam@crm.test`.
+Demo logins (after seeding; password `password123`): `admin@crm.test`, `manager@crm.test`, `sam@crm.test`.
 
-Scripts: `npm run build`, `npm start`, `npm test`, `npm run typecheck`.
+WhatsApp locally without a phone: `WHATSAPP_FAKE=1 npm run worker` simulates pairing, sending and replies.
 
-## Sales module
+## Deploy
 
-| Area | What it does |
-| --- | --- |
-| **Overview** | KPIs (new leads, open pipeline, won revenue, calls & connect rate, win rate) with period-over-period deltas, stage funnel, lead sources, today's follow-ups, recent activity, top closers (managers). |
-| **Leads** | Search + filter (stage, source, owner), pagination, add lead, CSV import with duplicate detection (email / phone). |
-| **Lead detail** | Stage stepper, log a call (outcome, duration, notes, suggested next stage, optional follow-up), notes, follow-up tasks, full activity timeline, edit / reassign / delete. |
-| **Pipeline** | Drag-and-drop kanban. Moving to *Lost* requires a reason. Won/Lost show the last 30 days. |
-| **Follow-ups** | Overdue / today / next 7 days / later, one-click complete, tap-to-call. |
-| **Team** | Managers see per-person pipeline & wins; admins add people, change roles, deactivate. |
-
-**Call lifecycle:** *New → Contacted → Qualified → Proposal → Negotiation → Won / Lost*. Logging a call stamps
-last-contact, suggests the next stage from the outcome (never moves a lead backwards, never auto-loses), and can
-schedule the next follow-up in the same step. Closing a lead completes its open follow-ups.
-
-**Roles:** `REP` sees and edits only their own leads. `MANAGER` sees everything and can reassign / delete.
-`ADMIN` additionally manages people. Enforced server-side in every query and action, not just hidden in the UI.
-
-## Architecture
-
-```
-src/
-  app/                 Next.js App Router (routes only; thin)
-    (app)/sales/...    pages for the Sales module, behind the shared shell + auth
-  components/          shared shell, modal, icons
-  lib/                 db client, session/auth, formatting — shared by all modules
-  modules/
-    registry.ts        the list of CRM modules + their navigation
-    sales/             everything Sales: constants, queries, server actions, UI, pure logic + tests
-prisma/schema.prisma   data model (User, Lead, Activity, Task)
+```bash
+cp .env.example .env              # set SESSION_SECRET, POSTGRES_PASSWORD, timezone/currency, SMTP
+docker compose up -d --build      # Postgres + app + WhatsApp worker
+docker compose exec app npm run admin:create -- "Your Name" you@company.com "temp-password-123" "+919876543210"
 ```
 
-### Adding the next module (e.g. Marketing)
+Put it behind HTTPS (Caddy / nginx / your cloud load balancer). See **[docs/OPERATIONS.md](docs/OPERATIONS.md)**
+for backups, upgrades, the WhatsApp worker and security notes.
 
-1. Create `src/modules/marketing/` (queries, actions, UI) and routes under `src/app/(app)/marketing/`.
-2. Add Prisma models for it; modules reference shared entities (e.g. `Lead`) by id rather than reaching into each other's code.
-3. In `src/modules/registry.ts` flip its `status` to `"live"` and list its nav items — the sidebar picks it up.
+## Project layout
 
-## Production notes
+```
+src/app/            routes (thin) — (app)/sales/* pages, api/health, api/reminders, api/whatsapp
+src/components/     shell, modal, providers
+src/lib/            db, auth/session, settings, audit, phone, timezone, spreadsheet, email
+src/modules/        registry.ts (module list + nav) and sales/ (queries, actions, UI, pure logic + tests)
+prisma/             schema + migrations + demo seed
+worker/whatsapp/    separate process for linked WhatsApp sessions (talks to the app via the database)
+e2e/                Playwright smoke suite      scripts/   admin bootstrap, backup
+```
 
-- **Database:** SQLite is used for local dev. For production set `provider = "postgresql"` in `prisma/schema.prisma`,
-  point `DATABASE_URL` at Postgres, and run `prisma migrate dev` once to create migrations (`db push` is for dev).
-  `contains` search will need `mode: "insensitive"` on Postgres.
-- **Secrets:** `SESSION_SECRET` is required (16+ chars). Sessions are signed JWTs in an `httpOnly`, `SameSite=Lax`, `Secure`
-  (in production) cookie, valid 7 days; every request re-checks that the user still exists and is active.
-- **Login throttling** is in-memory (per instance). Use a shared store (Redis) when running more than one instance.
-- Security headers (`X-Frame-Options`, `nosniff`, `Referrer-Policy`) are set in `next.config.mjs`.
-- Server Actions validate every input with Zod and re-authorize on every call.
+Adding another module (Marketing, Support, …): create `src/modules/<name>/` and routes under
+`src/app/(app)/<name>/`, then switch its entry in `src/modules/registry.ts` to `live`.
 
-## Roadmap ideas for the Sales module
+## Quality gates
 
-Email/calendar sync, click-to-call telephony (Twilio), lead-assignment rules (round robin), web-form lead capture API,
-custom fields, saved views, exports, audit log, and a native/mobile client on top of the same server actions
-(extract them into a REST/tRPC layer first).
+`npm run typecheck` · `npm test` (unit) · `npm run build` · `npm run e2e` (needs a running, seeded app).
+CI (`.github/workflows/ci.yml`) runs all of them against a real Postgres on every push.

@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: crm, POSTGRES_PASSWORD: crm, POSTGRES_DB: crm }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U crm" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://crm:crm@localhost:5432/crm?schema=public
+      SESSION_SECRET: ci-only-secret-0123456789abcdef
+      NEXT_PUBLIC_ORG_TIMEZONE: Asia/Kolkata
+      NEXT_PUBLIC_CURRENCY: INR
+      INSECURE_COOKIES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx prisma migrate deploy
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: cd worker/whatsapp && npm ci && npm run typecheck
+      - run: npx tsx prisma/seed.ts
+      - run: npx playwright install --with-deps chromium
+      - name: End-to-end
+        run: |
+          npm start -- -p 3100 &
+          npx wait-on http-get://localhost:3100/api/health --timeout 60000
+          npm run e2e
