@@ -33,7 +33,9 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   return (
     <div className="page">
       <PageHead title="Leads" sub={`${total.toLocaleString()} ${filtered ? "matching" : "total"}`}>
-        {isManager(user) && <Link className="btn" href="/sales/import"><Icon name="upload" size={15} /> Import</Link>}
+        {isManager(user) && <>
+          <a className="btn" href={`/sales/export?${new URLSearchParams(Object.entries(sp).filter(([k, v]) => v && k !== "page") as [string, string][])}&format=xlsx`} download>Export</a>
+          <Link className="btn" href="/sales/import"><Icon name="upload" size={15} /> Import</Link></>}
         <NewLeadButton users={users} canAssign={isManager(user)} meId={user.id} />
       </PageHead>
       <div className="card" style={{ overflow: "hidden" }}>

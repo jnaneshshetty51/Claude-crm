@@ -238,6 +238,11 @@ td.actions { position: relative; z-index: 1; }
 .check[aria-checked="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .done-text { text-decoration: line-through; color: var(--text-3); }
 
+/* ---------- Import ---------- */
+.dropzone { display: grid; gap: 6px; justify-items: center; text-align: center; padding: 48px 24px; border: 1.5px dashed var(--line-strong); border-radius: var(--r-lg); cursor: pointer; color: var(--text-2); transition: background .15s, border-color .15s; }
+.dropzone b { color: var(--text); font-size: 17px; letter-spacing: -0.02em; }
+.dropzone:hover, .dropzone.over { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
 /* ---------- Modal ---------- */
 dialog.modal { border: 0; padding: 0; border-radius: 22px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); margin: auto; overflow: hidden; }
 dialog.modal[open] { animation: pop .28s var(--ease); display: flex; flex-direction: column; }

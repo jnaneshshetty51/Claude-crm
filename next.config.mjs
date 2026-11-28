@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  experimental: { serverActions: { bodySizeLimit: "10mb" } },
+  serverExternalPackages: ["exceljs"],
   async headers() {
     return [{
       source: "/(.*)",

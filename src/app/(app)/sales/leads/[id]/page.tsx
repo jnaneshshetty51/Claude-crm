@@ -86,6 +86,13 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
             </div>
           </section>
 
+          {lead.extra && Object.keys(lead.extra as object).length > 0 && (
+            <section className="card card-pad" aria-label="Imported details">
+              <div className="card-title">From the import</div>
+              <div className="kv">{Object.entries(lead.extra as Record<string, string>).map(([k, v]) => <div key={k}><span>{k}</span>{String(v)}</div>)}</div>
+            </section>
+          )}
+
           <section className="card card-pad" aria-label="Follow-ups">
             <div className="card-title">Follow-ups</div>
             {open.length === 0 && done.length === 0 && <p className="muted">None scheduled.</p>}
