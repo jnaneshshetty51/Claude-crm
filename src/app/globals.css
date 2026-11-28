@@ -257,6 +257,7 @@ td.actions { position: relative; z-index: 1; }
 .contact-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 18px 0 14px; }
 .contact-call { height: 42px; padding: 0 20px; font-size: 15px; }
 .contact-bar .btn { height: 42px; }
+.contact-inline { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .desk-note { margin: 4px 0 10px; padding: 10px 12px; background: var(--fill-2); border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .desk-recent { display: grid; gap: 4px; font-size: 13px; padding: 10px 0 0; }
 .outcomes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
@@ -278,6 +279,10 @@ td.actions { position: relative; z-index: 1; }
 .toast-stack { position: fixed; right: 20px; bottom: 20px; display: grid; gap: 10px; z-index: 90; width: min(360px, calc(100vw - 32px)); }
 .toast-card { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-lg); animation: pop .3s var(--ease); }
 .toast-card > div { min-width: 0; flex: 1; }
+
+.wa-pair { display: flex; gap: 28px; align-items: center; flex-wrap: wrap; }
+.wa-qr { width: 276px; height: 276px; border-radius: 18px; background: #fff; display: grid; place-items: center; box-shadow: var(--shadow-md); padding: 8px; }
+.wa-steps { display: grid; gap: 12px; padding-left: 20px; max-width: 360px; }
 
 /* ---------- Modal ---------- */
 dialog.modal { border: 0; padding: 0; border-radius: 22px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); margin: auto; overflow: hidden; }

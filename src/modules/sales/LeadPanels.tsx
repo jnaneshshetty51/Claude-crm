@@ -9,6 +9,7 @@ import { currencySymbol } from "@/lib/format";
 import { suggestStage } from "./logic";
 import { addNote, changeStage, createTask, archiveLead, restoreLead, logCall, toggleTask, updateLead } from "./actions";
 import { tomorrowAt } from "@/lib/tz";
+import { setDoNotContact } from "./messaging-actions";
 
 const tomorrow9 = () => tomorrowAt(9);
 
@@ -198,5 +199,16 @@ export function LeadMenu({ lead, users, canManage }: { lead: EditLead; users: { 
         </form>
       </Modal>
     </>
+  );
+}
+
+export function DncToggle({ id, value }: { id: string; value: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  return (
+    <button className="btn btn-sm" disabled={pending} onClick={() => {
+      const msg = value ? "Allow contacting this lead again?" : "Mark this lead as do-not-contact? Calling, WhatsApp and email from the CRM will be blocked.";
+      if (confirm(msg)) start(async () => { await setDoNotContact(id, !value); router.refresh(); });
+    }}>{value ? "Allow contact" : "Mark do-not-contact"}</button>
   );
 }

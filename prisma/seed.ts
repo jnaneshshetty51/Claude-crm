@@ -20,6 +20,16 @@ async function main() {
   const jo = await mk("Jordan Lee", "jordan@crm.test", "REP");
   const reps = [sam, jo];
 
+  if ((await db.messageTemplate.count()) === 0) {
+    await db.messageTemplate.createMany({ data: [
+      { channel: "WHATSAPP", name: "First hello", body: "Hi {{first_name}}, this is {{rep_first_name}} from {{org_name}}. I tried reaching you about your enquiry — is now a good time to talk?" },
+      { channel: "WHATSAPP", name: "Missed call", body: "Hi {{first_name}}, I just tried calling you. When would be a good time to speak? — {{rep_first_name}}, {{org_name}}" },
+      { channel: "WHATSAPP", name: "Follow-up", body: "Hi {{first_name}}, following up on our conversation. Happy to answer any questions — {{rep_first_name}}" },
+      { channel: "EMAIL", name: "Introduction", subject: "Following up on your enquiry, {{first_name}}", body: "Hi {{first_name}},\n\nThis is {{rep_name}} from {{org_name}}. Thanks for your interest — I’d love to understand what you’re looking for and see how we can help.\n\nWhen would be a good time for a quick call?\n\nBest,\n{{rep_name}}\n{{rep_phone}}" },
+      { channel: "EMAIL", name: "After the call", subject: "Great speaking with you, {{first_name}}", body: "Hi {{first_name}},\n\nThanks for your time today. As discussed, I’ll follow up with the details. Let me know if you have any questions in the meantime.\n\nBest,\n{{rep_name}}" },
+    ] });
+  }
+
   if ((await db.lead.count()) > 0) return console.log("Leads already present — skipping demo data.");
 
   const people = ["Olivia Chen", "Liam Walker", "Emma Davis", "Noah Patel", "Ava Johnson", "Ethan Kim", "Sophia Martin", "Mason Brown", "Isabella Garcia", "Lucas Nguyen", "Mia Anderson", "Henry Wilson", "Amelia Clark", "Jack Thompson", "Harper Lewis", "Daniel Scott", "Ella Turner", "Owen Baker", "Grace Hill", "Leo Carter", "Chloe Adams", "Ryan Mitchell", "Zoe Perez", "Caleb Roberts", "Nora Collins", "Isaac Evans", "Layla Murphy", "Gabriel Cook"];

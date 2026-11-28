@@ -16,7 +16,7 @@ export default async function CallPage() {
     reason,
     lead: {
       id: l.id, name: l.name, company: l.company, city: l.city, phone: l.phone, email: l.email, source: l.source, stage: l.stage,
-      priority: l.priority, value: l.value, callAttempts: l.callAttempts, notes: l.notes,
+      priority: l.priority, value: l.value, callAttempts: l.callAttempts, notes: l.notes, doNotContact: l.doNotContact,
       nextFollowUpAt: l.nextFollowUpAt?.toISOString() ?? null, lastContactAt: l.lastContactAt?.toISOString() ?? null,
       activities: l.activities.map((a) => ({ id: a.id, type: a.type, outcome: a.outcome, body: a.body, createdAt: a.createdAt.toISOString(), user: a.user?.name ?? null })),
     },

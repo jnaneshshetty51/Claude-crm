@@ -15,7 +15,7 @@ export type QueueItem = {
   reason: "DUE" | "NEW" | "RETRY";
   lead: {
     id: string; name: string; company: string | null; city: string | null; phone: string | null; email: string | null; source: string; stage: string;
-    priority: string; value: number; callAttempts: number; notes: string | null; nextFollowUpAt: string | null; lastContactAt: string | null;
+    priority: string; value: number; callAttempts: number; notes: string | null; doNotContact: boolean; nextFollowUpAt: string | null; lastContactAt: string | null;
     activities: { id: string; type: string; outcome: string | null; body: string | null; createdAt: string; user: string | null }[];
   };
 };

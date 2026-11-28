@@ -1,18 +1,21 @@
 "use client";
+import { useState } from "react";
 import { Icon } from "@/components/Icon";
-import { waDigits } from "@/lib/phone";
+import { Composer, type ComposeLead } from "./Composer";
 
-type L = { id: string; name: string; phone: string | null; email: string | null };
-
-/** Call / WhatsApp / Email buttons for a lead. (Composers for WhatsApp and email arrive in the messaging step.) */
-export function ContactActions({ lead, onCall }: { lead: L; onCall?: () => void }) {
+/** Call / WhatsApp / Email for a lead. Messages open a composer with templates and are logged on the lead. */
+export function ContactActions({ lead, onCall, compact }: { lead: ComposeLead; onCall?: () => void; compact?: boolean }) {
+  const [open, setOpen] = useState<null | "WHATSAPP" | "EMAIL">(null);
+  const cls = compact ? "btn" : "btn";
   return (
-    <div className="contact-bar">
-      {lead.phone ? (
-        <a className="btn btn-primary contact-call" href={`tel:${lead.phone}`} onClick={onCall}><Icon name="phone" size={16} /> Call {lead.phone}</a>
+    <div className={compact ? "contact-inline" : "contact-bar"}>
+      {lead.doNotContact && <span className="badge overdue">Do not contact</span>}
+      {lead.doNotContact ? null : lead.phone ? (
+        <a className={`btn btn-primary${compact ? "" : " contact-call"}`} href={`tel:${lead.phone}`} onClick={onCall}><Icon name="phone" size={16} /> {compact ? "Call" : `Call ${lead.phone}`}</a>
       ) : <span className="btn" aria-disabled="true" style={{ opacity: 0.5 }}>No phone number</span>}
-      {lead.phone && <a className="btn" href={`https://wa.me/${waDigits(lead.phone)}`} target="_blank" rel="noopener noreferrer"><Icon name="chat" size={15} /> WhatsApp</a>}
-      {lead.email && <a className="btn" href={`mailto:${lead.email}`}><Icon name="mail" size={15} /> Email</a>}
+      {!lead.doNotContact && lead.phone && <button className={cls} onClick={() => setOpen("WHATSAPP")}><Icon name="chat" size={15} /> WhatsApp</button>}
+      {!lead.doNotContact && lead.email && <button className={cls} onClick={() => setOpen("EMAIL")}><Icon name="mail" size={15} /> Email</button>}
+      {open && <Composer open onClose={() => setOpen(null)} channel={open} lead={lead} />}
     </div>
   );
 }

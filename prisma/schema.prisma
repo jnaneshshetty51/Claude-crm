@@ -52,6 +52,7 @@ model Lead {
   lastContactAt  DateTime?
   nextFollowUpAt DateTime?
   closedAt       DateTime?
+  doNotContact   Boolean      @default(false) // opted out (e.g. replied STOP) — blocks WhatsApp/email from the CRM
   archivedAt     DateTime?
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt

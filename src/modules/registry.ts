@@ -27,6 +27,8 @@ export const MODULES: CrmModule[] = [
       { href: "/sales/pipeline", label: "Pipeline", icon: "columns" },
       { href: "/sales/follow-ups", label: "Follow-ups", icon: "clock" },
       { href: "/sales/notifications", label: "Notifications", icon: "bell" },
+      { href: "/sales/templates", label: "Templates", icon: "note" },
+      { href: "/sales/whatsapp", label: "WhatsApp", icon: "chat" },
       { href: "/sales/import", label: "Import", icon: "upload", managerOnly: true },
       { href: "/sales/team", label: "Team", icon: "shield", managerOnly: true },
       { href: "/sales/settings", label: "Settings", icon: "cog", adminOnly: true },

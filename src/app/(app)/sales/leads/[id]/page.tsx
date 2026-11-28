@@ -6,7 +6,8 @@ import { leadDetail, listUsers } from "@/modules/sales/queries";
 import { outcomeMeta, sourceLabel, stageMeta } from "@/modules/sales/constants";
 import { dateTime, money, relTime } from "@/lib/format";
 import { Avatar, StageBadge } from "@/modules/sales/ui";
-import { ActionPanel, LeadMenu, StageStepper, TaskCheck } from "@/modules/sales/LeadPanels";
+import { ActionPanel, DncToggle, LeadMenu, StageStepper, TaskCheck } from "@/modules/sales/LeadPanels";
+import { ContactActions } from "@/modules/sales/ContactActions";
 import { Icon } from "@/components/Icon";
 import { db } from "@/lib/db";
 
@@ -56,8 +57,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </div>
         </div>
         <div className="head-actions">
-          {lead.phone && <a className="btn btn-primary" href={`tel:${lead.phone}`}><Icon name="phone" size={15} /> Call</a>}
-          {lead.email && <a className="btn" href={`mailto:${lead.email}`}><Icon name="mail" size={15} /> Email</a>}
+          {!lead.archivedAt && <ContactActions compact lead={{ id: lead.id, name: lead.name, company: lead.company, city: lead.city, phone: lead.phone, email: lead.email, doNotContact: lead.doNotContact }} />}
           <LeadMenu lead={lead} users={users} canManage={isManager(user)} />
         </div>
       </header>
@@ -80,6 +80,7 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               <div><span>Priority</span>{lead.priority[0] + lead.priority.slice(1).toLowerCase()}</div>
               <div><span>Last contact</span>{lead.lastContactAt ? relTime(lead.lastContactAt, now) : "Never"}</div>
               <div><span>Call attempts</span>{lead.callAttempts}</div>
+              <div><span>Contact preference</span>{lead.doNotContact ? <b className="overdue">Do not contact</b> : "OK to contact"} {!lead.archivedAt && <DncToggle id={lead.id} value={lead.doNotContact} />}</div>
               {lead.batch && <div><span>Import batch</span><Link className="link" href={`/sales/leads?batch=${lead.batch.id}`}>{lead.batch.name}</Link></div>}
               <div><span>Added</span>{dateTime(lead.createdAt)}</div>
               {lead.notes && <div><span>Notes</span><p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{lead.notes}</p></div>}
